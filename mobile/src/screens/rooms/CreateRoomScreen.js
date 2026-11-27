@@ -13,7 +13,7 @@ import Chip from '../../components/Chip';
 import Button from '../../components/Button';
 import Segmented from '../../components/Segmented';
 
-export default function CreateRoomScreen({ navigation }) {
+export default function CreateRoomScreen({ navigation, route }) {
   const { user } = useApp();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -21,7 +21,7 @@ export default function CreateRoomScreen({ navigation }) {
   const [title, setTitle] = useState(`${first}’s room`);
   const [welcome, setWelcome] = useState('Welcome! Be kind and have fun 💜');
   const [category, setCategory] = useState('Chat');
-  const [kind, setKind] = useState('voice');
+  const [kind, setKind] = useState(route.params?.kind || 'voice');
 
   const create = async () => {
     setBusy(true);

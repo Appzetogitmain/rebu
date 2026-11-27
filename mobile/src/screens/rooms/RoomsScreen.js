@@ -29,6 +29,10 @@ import IconButton from '../../components/IconButton';
 import { TopTabs } from '../../components/Social';
 
 const TABS = ['For You', 'Video', 'New', 'Mine'];
+// As a bottom tab (Video / Audio) the kind is fixed, so no Video filter.
+const KIND_TABS = ['Popular', 'New', 'Mine'];
+const isKind = (r, kind) =>
+  kind === 'video' ? r.kind === 'video' : r.kind !== 'video';
 const CATEGORY_TINT = {
   Music: ['#E0F2FE', '#0284C7'],
   Chat: ['#F3E8FF', '#9333EA'],
@@ -68,7 +72,8 @@ export function RoomCard({ room, onPress }) {
   );
 }
 
-export default function RoomsScreen({ navigation, route }) {
+// `kind` ('video' | 'voice') = shown as a bottom tab for that room type.
+export default function RoomsScreen({ navigation, route, kind }) {
   const insets = useSafeAreaInsets();
   const { user, config } = useApp();
   const mayCreate = canGoLive(user, config); // creating a room is for women only
@@ -88,7 +93,9 @@ export default function RoomsScreen({ navigation, route }) {
       return () => clearInterval(t);
     }, [load]),
   );
-  const [tab, setTab] = useState(route.params?.tab || 'For You');
+  const [tab, setTab] = useState(
+    route.params?.tab || (kind ? 'Popular' : 'For You'),
+  );
   const [searching, setSearching] = useState(false);
   const [q, setQ] = useState('');
 
@@ -97,7 +104,9 @@ export default function RoomsScreen({ navigation, route }) {
     if (route.params?.tab) setTab(route.params.tab);
   }, [route.params?.tab]);
 
-  const all = rooms || [];
+  const kindLabel = kind === 'video' ? 'video ' : kind ? 'audio ' : '';
+  const all = (rooms || []).filter(r => !kind || isKind(r, kind));
+  const create = () => navigation.navigate('CreateRoom', kind ? { kind } : {});
   let data =
     tab === 'Mine'
       ? all.filter(r => r.owner?.id === user.id)
@@ -115,8 +124,8 @@ export default function RoomsScreen({ navigation, route }) {
   return (
     <Screen>
       <TopTabs
-        onBack={() => navigation.goBack()}
-        tabs={TABS}
+        onBack={kind ? null : () => navigation.goBack()}
+        tabs={kind ? KIND_TABS : TABS}
         value={tab}
         onChange={setTab}
         right={
@@ -136,7 +145,7 @@ export default function RoomsScreen({ navigation, route }) {
                 shadowed={false}
                 size={38}
                 iconSize={23}
-                onPress={() => navigation.navigate('CreateRoom')}
+                onPress={create}
               />
             ) : null}
           </>
@@ -177,15 +186,15 @@ export default function RoomsScreen({ navigation, route }) {
                 {tab === 'Mine'
                   ? 'You haven’t created a room yet.'
                   : mayCreate
-                  ? 'No rooms are open right now — start one!'
-                  : 'No rooms are open right now.'}
+                  ? `No ${kindLabel}rooms are open right now — start one!`
+                  : `No ${kindLabel}rooms are open right now.`}
               </Txt>
               {tab === 'Mine' && mayCreate ? (
                 <Button
                   title="Create my room"
                   full={false}
                   style={styles.emptyBtn}
-                  onPress={() => navigation.navigate('CreateRoom')}
+                  onPress={create}
                 />
               ) : null}
             </View>
@@ -200,8 +209,8 @@ export default function RoomsScreen({ navigation, route }) {
       />
       {mayCreate ? (
         <Pressable
-          style={[styles.create, { bottom: insets.bottom + 16 }]}
-          onPress={() => navigation.navigate('CreateRoom')}
+          style={[styles.create, { bottom: (kind ? 0 : insets.bottom) + 16 }]}
+          onPress={create}
         >
           <Plus size={20} color={colors.white} strokeWidth={2.6} />
           <Txt style={styles.createText}>Create room</Txt>

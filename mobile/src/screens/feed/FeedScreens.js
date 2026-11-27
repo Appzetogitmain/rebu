@@ -1,5 +1,4 @@
-import React, { useCallback, useState } from 'react';
-import { useFocusEffect } from '@react-navigation/native';
+import React from 'react';
 import {
   Dimensions,
   FlatList,
@@ -7,16 +6,12 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { Search, UsersRound } from 'lucide-react-native';
-import { colors, fonts, spacing } from '../../theme';
+import { colors } from '../../theme';
 import { useHosts } from '../../api/hosts';
-import { listRooms } from '../../api/rooms';
 import { useApp } from '../../context/AppContext';
-import { canGoLive } from '../../utils/hosting';
 import Screen from '../../components/Screen';
 import Header from '../../components/Header';
 import Txt from '../../components/Txt';
-import { RoomCard } from '../rooms/RoomsScreen';
 import {
   CallFab,
   HostCircles,
@@ -84,6 +79,8 @@ function Grid({ hosts, header, empty, navigation }) {
 /* ---------- For You ---------- */
 export function ForYouScreen({ navigation }) {
   const hosts = useHosts();
+  const { following } = useApp();
+  const followed = byOnline(hosts.filter(h => following.includes(h.id)));
   const open = h => openHost(navigation, h);
   return (
     <Screen>
@@ -93,6 +90,7 @@ export function ForYouScreen({ navigation }) {
         header={
           <>
             <QuickActions />
+            <HostCircles title="Following" hosts={followed} onPress={open} />
             <HostCircles
               title="Online"
               online
@@ -114,73 +112,9 @@ export function ForYouScreen({ navigation }) {
   );
 }
 
-/* ---------- Following ---------- */
-export function FollowingScreen({ navigation }) {
-  const { following } = useApp();
+/* ---------- Explore sections (Search tab, before typing) ---------- */
+export function ExploreSections({ navigation }) {
   const hosts = useHosts();
-  const followed = hosts.filter(h => following.includes(h.id));
-  const suggestions = byOnline(hosts.filter(h => !following.includes(h.id)));
-  const anyOnline = followed.some(h => h.online);
-
-  return (
-    <Screen>
-      <TopBar />
-      <Grid
-        hosts={suggestions}
-        navigation={navigation}
-        header={
-          <>
-            {followed.length ? (
-              <>
-                <Txt style={styles.heading}>Hosts you follow</Txt>
-                <View style={styles.followedRow}>
-                  {followed.map(h => (
-                    <LiveCard
-                      key={h.id}
-                      host={h}
-                      width={COL}
-                      onPress={() => openHost(navigation, h)}
-                    />
-                  ))}
-                </View>
-              </>
-            ) : null}
-            {!anyOnline ? (
-              <View style={styles.empty}>
-                <UsersRound size={56} color={colors.ink} strokeWidth={1.5} />
-                <Txt
-                  variant="body"
-                  color={colors.text}
-                  style={styles.emptyText}
-                >
-                  {followed.length
-                    ? 'None of the hosts you follow are online.'
-                    : 'You’re not following anyone yet.'}
-                </Txt>
-              </View>
-            ) : null}
-            <Txt style={styles.heading}>Suggested for you</Txt>
-          </>
-        }
-      />
-      <CallFab />
-    </Screen>
-  );
-}
-
-/* ---------- Explore ---------- */
-export function ExploreScreen({ navigation }) {
-  const { user: me, config } = useApp();
-  const mayCreateRoom = canGoLive(me, config);
-  const hosts = useHosts();
-  const [rooms, setRooms] = useState([]);
-  useFocusEffect(
-    useCallback(() => {
-      listRooms()
-        .then(setRooms)
-        .catch(() => {});
-    }, []),
-  );
   const row = key =>
     LISTS[key]
       .hosts(hosts)
@@ -193,93 +127,33 @@ export function ExploreScreen({ navigation }) {
           onPress={() => openHost(navigation, h)}
         />
       ));
+  const more = list => () => navigation.navigate('HostList', { list });
 
   return (
-    <Screen>
-      <TopBar
-        right={
-          <Pressable onPress={() => navigation.navigate('Search')} hitSlop={8}>
-            <Search size={25} color={colors.ink} strokeWidth={1.9} />
-          </Pressable>
-        }
-      />
-      <FlatList
-        data={[]}
-        renderItem={null}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.explore}
-        ListHeaderComponent={
-          <>
-            <Section
-              title="Nearby"
-              onMore={() => navigation.navigate('HostList', { list: 'nearby' })}
-            >
-              {row('nearby')}
-            </Section>
-            <Section
-              title="Audio rooms"
-              onMore={() => navigation.navigate('Rooms')}
-            >
-              {rooms.length ? null : (
-                <Pressable
-                  style={styles.roomCell}
-                  disabled={!mayCreateRoom}
-                  onPress={() => navigation.navigate('CreateRoom')}
-                >
-                  <Txt variant="small" color={colors.textMuted}>
-                    {mayCreateRoom
-                      ? 'No rooms open yet — tap to start one.'
-                      : 'No rooms open right now.'}
-                  </Txt>
-                </Pressable>
-              )}
-              {rooms.slice(0, 5).map(r => (
-                <View key={r.id} style={styles.roomCell}>
-                  <RoomCard
-                    room={r}
-                    onPress={() => navigation.navigate('Room', { room: r })}
-                  />
-                </View>
-              ))}
-            </Section>
-            <Section
-              title="New hosts"
-              onMore={() => navigation.navigate('HostList', { list: 'new' })}
-            >
-              {row('new')}
-            </Section>
-            <Section
-              title="Top rated"
-              onMore={() => navigation.navigate('HostList', { list: 'rated' })}
-            >
-              {row('rated')}
-            </Section>
-            <Section
-              title="Popular"
-              onMore={() =>
-                navigation.navigate('HostList', { list: 'popular' })
-              }
-            >
-              {row('popular')}
-            </Section>
-            <Section
-              title="Moments"
-              onMore={() => navigation.navigate('Moments')}
-            >
-              <Pressable
-                style={styles.momentsCta}
-                onPress={() => navigation.navigate('Moments')}
-              >
-                <Txt style={styles.momentsEmoji}>📸</Txt>
-                <Txt variant="h3">Photos & videos from hosts</Txt>
-                <Txt variant="small">See what hosts are sharing today</Txt>
-              </Pressable>
-            </Section>
-          </>
-        }
-      />
-      <CallFab />
-    </Screen>
+    <View style={styles.explore}>
+      <Section title="Nearby" onMore={more('nearby')}>
+        {row('nearby')}
+      </Section>
+      <Section title="New hosts" onMore={more('new')}>
+        {row('new')}
+      </Section>
+      <Section title="Top rated" onMore={more('rated')}>
+        {row('rated')}
+      </Section>
+      <Section title="Popular" onMore={more('popular')}>
+        {row('popular')}
+      </Section>
+      <Section title="Moments" onMore={() => navigation.navigate('Moments')}>
+        <Pressable
+          style={styles.momentsCta}
+          onPress={() => navigation.navigate('Moments')}
+        >
+          <Txt style={styles.momentsEmoji}>📸</Txt>
+          <Txt variant="h3">Photos & videos from hosts</Txt>
+          <Txt variant="small">See what hosts are sharing today</Txt>
+        </Pressable>
+      </Section>
+    </View>
   );
 }
 
@@ -298,20 +172,7 @@ export function HostListScreen({ navigation, route }) {
 const styles = StyleSheet.create({
   grid: { paddingHorizontal: GAP, paddingBottom: 96, gap: GAP },
   gridRow: { gap: GAP },
-  heading: {
-    fontFamily: fonts.bold,
-    fontSize: 22,
-    lineHeight: 28,
-    color: colors.ink,
-    paddingHorizontal: spacing.md - GAP,
-    marginTop: 14,
-    marginBottom: 12,
-  },
-  followedRow: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
-  empty: { alignItems: 'center', paddingVertical: 36, gap: 14 },
-  emptyText: { textAlign: 'center' },
   explore: { paddingBottom: 96 },
-  roomCell: { width: W * 0.8 },
   momentsCta: {
     width: W - 32,
     marginHorizontal: 13,

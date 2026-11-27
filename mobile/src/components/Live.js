@@ -86,7 +86,7 @@ export function QuickActions() {
     <View style={styles.actions}>
       <Pressable
         style={styles.action}
-        onPress={() => navigation.navigate('Rooms')}
+        onPress={() => navigation.navigate('AudioRooms')}
       >
         <Txt style={styles.actionEmoji}>🎙️</Txt>
         <Txt style={styles.actionText}>Audio rooms</Txt>
@@ -212,7 +212,11 @@ export function HostCircles({ title, hosts, online, empty, onPress }) {
           contentContainerStyle={styles.circlesRow}
         >
           {hosts.map(h => (
-            <Pressable key={h.id} style={styles.circle} onPress={() => onPress(h)}>
+            <Pressable
+              key={h.id}
+              style={styles.circle}
+              onPress={() => onPress(h)}
+            >
               <View style={[styles.circleRing, online && styles.circleRingOn]}>
                 <Image
                   source={{ uri: h.photo }}
@@ -226,7 +230,11 @@ export function HostCircles({ title, hosts, online, empty, onPress }) {
           ))}
         </ScrollView>
       ) : (
-        <Txt variant="small" color={colors.textMuted} style={styles.circlesEmpty}>
+        <Txt
+          variant="small"
+          color={colors.textMuted}
+          style={styles.circlesEmpty}
+        >
           {empty}
         </Txt>
       )}

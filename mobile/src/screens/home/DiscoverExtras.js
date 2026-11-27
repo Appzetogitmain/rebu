@@ -13,9 +13,12 @@ import Txt from '../../components/Txt';
 import Input from '../../components/Input';
 import Segmented from '../../components/Segmented';
 import { HiButton, HostRow } from '../../components/Social';
+import { TopBar } from '../../components/Live';
+import { ExploreSections } from '../feed/FeedScreens';
 
 /* ---------- Search hosts ---------- */
-export function SearchScreen({ navigation }) {
+// `tab` = the Search bottom tab: no back header, and Explore sections until you type.
+export function SearchScreen({ navigation, tab }) {
   const { greeted } = useApp();
   const [q, setQ] = useState('');
   const [results, setResults] = useState([]);
@@ -35,10 +38,10 @@ export function SearchScreen({ navigation }) {
 
   return (
     <Screen>
-      <Header title="Search" />
+      {tab ? <TopBar /> : <Header title="Search" />}
       <Input
         icon={Search}
-        autoFocus
+        autoFocus={!tab}
         placeholder="Search by name, city or ID"
         value={q}
         onChangeText={setQ}
@@ -47,17 +50,24 @@ export function SearchScreen({ navigation }) {
       <FlatList
         data={results}
         keyExtractor={h => h.id}
-        contentContainerStyle={styles.list}
+        // Explore sections run edge to edge.
+        contentContainerStyle={tab && !term ? null : styles.list}
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
-          <Txt
-            variant="body"
-            color={colors.textMuted}
-            center
-            style={styles.empty}
-          >
-            {term ? 'No hosts found.' : 'Find hosts by name, city or REBU ID.'}
-          </Txt>
+          tab && !term ? (
+            <ExploreSections navigation={navigation} />
+          ) : (
+            <Txt
+              variant="body"
+              color={colors.textMuted}
+              center
+              style={styles.empty}
+            >
+              {term
+                ? 'No hosts found.'
+                : 'Find hosts by name, city or REBU ID.'}
+            </Txt>
+          )
         }
         renderItem={({ item }) => (
           <HostRow

@@ -25,12 +25,7 @@ import EmailAuthScreen from '../screens/auth/EmailAuthScreen';
 import ForgotPasswordScreen from '../screens/auth/ForgotPasswordScreen';
 import ProfileSetupScreen from '../screens/setup/ProfileSetupScreen';
 
-import {
-  ExploreScreen,
-  FollowingScreen,
-  ForYouScreen,
-  HostListScreen,
-} from '../screens/feed/FeedScreens';
+import { ForYouScreen, HostListScreen } from '../screens/feed/FeedScreens';
 import CoinsScreen from '../screens/coins/CoinsScreen';
 import LiveRoomScreen from '../screens/live/LiveRoomScreen';
 import MatchScreen from '../screens/match/MatchScreen';
@@ -101,9 +96,11 @@ const theme = {
   },
 };
 
-// Approved hosts get their Host Center as a tab instead of Coins
-// (coins stay one tap away via the balance pill in the top bar).
-const HostTabScreen = props => <HostCenterScreen {...props} tab />;
+// Bottom tabs: For You · Video · Search · Audio · Chat. Coins live on the balance
+// pill in the top bar; hosts reach Host Center from Me (avatar, top left).
+const VideoRoomsTab = props => <RoomsScreen {...props} kind="video" />;
+const AudioRoomsTab = props => <RoomsScreen {...props} kind="voice" />;
+const SearchTab = props => <SearchScreen {...props} tab />;
 // Recharge opened from anywhere (low balance, gifts…): the Coins page with a back button.
 const WalletScreen = props => <CoinsScreen {...props} stack />;
 
@@ -117,21 +114,20 @@ const tabLayout = ({ route, children }) => (
 );
 
 function MainTabs() {
-  const { isHost } = useApp();
   const insets = useSafeAreaInsets();
   const [focused, setFocused] = useState(null);
   return (
     // One top bar above the pager stays put while the pages swipe under it.
     <View style={[styles.tabs, { paddingTop: insets.top }]}>
       <TopBarView right={<TabTopBarRight routeKey={focused} />} />
-      <MainPager isHost={isHost} onFocus={setFocused} />
+      <MainPager onFocus={setFocused} />
     </View>
   );
 }
 
 const renderTabBar = props => <TabBar {...props} />;
 
-function MainPager({ isHost, onFocus }) {
+function MainPager({ onFocus }) {
   return (
     // Pager-style tabs: swipe left/right between pages.
     <Tab.Navigator
@@ -146,13 +142,9 @@ function MainPager({ isHost, onFocus }) {
       }}
     >
       <Tab.Screen name="ForYou" component={ForYouScreen} />
-      <Tab.Screen name="Following" component={FollowingScreen} />
-      <Tab.Screen name="Explore" component={ExploreScreen} />
-      {isHost ? (
-        <Tab.Screen name="HostTab" component={HostTabScreen} />
-      ) : (
-        <Tab.Screen name="Coins" component={CoinsScreen} />
-      )}
+      <Tab.Screen name="VideoRooms" component={VideoRoomsTab} />
+      <Tab.Screen name="SearchTab" component={SearchTab} />
+      <Tab.Screen name="AudioRooms" component={AudioRoomsTab} />
       <Tab.Screen name="Chats" component={ChatListScreen} />
     </Tab.Navigator>
   );

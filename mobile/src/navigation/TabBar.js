@@ -7,12 +7,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  BadgeIndianRupee,
-  CircleStar,
+  AudioLines,
   MessageCircleMore,
   Search,
   ThumbsUp,
-  UsersRound,
+  Video,
 } from 'lucide-react-native';
 import { colors, fonts } from '../theme';
 import Txt from '../components/Txt';
@@ -20,11 +19,10 @@ import { useApp } from '../context/AppContext';
 
 const TABS = {
   ForYou: { label: 'For You', icon: ThumbsUp, fill: true },
-  Following: { label: 'Following', icon: UsersRound, fill: true },
-  Explore: { label: 'Explore', icon: Search, fill: false },
-  Coins: { label: 'Coins', icon: CircleStar, fill: false },
-  HostTab: { label: 'Host', icon: BadgeIndianRupee, fill: false },
-  Chats: { label: 'Chats', icon: MessageCircleMore, fill: true },
+  VideoRooms: { label: 'Video', icon: Video, fill: true },
+  SearchTab: { label: 'Search', icon: Search, fill: false },
+  AudioRooms: { label: 'Audio', icon: AudioLines, fill: false },
+  Chats: { label: 'Chat', icon: MessageCircleMore, fill: true },
 };
 const LINE_W = 28;
 
