@@ -339,7 +339,7 @@ try {
   // ---------- 7. gifts ----------
   section('Gifts')
   const gl = await api(T.user, 'GET', '/gifts')
-  ok(gl.items?.length === 59 && gl.items[0].key === 'lollipop', 'GET /gifts lists active gifts')
+  ok(gl.items?.length === 89 && gl.items[0].key === 'lollipop', 'GET /gifts lists active gifts')
   const gBefore = await hostBalance(h1._id)
   const bal0 = await coinsOf(demo)
   const g1 = await api(T.user, 'POST', '/gifts', { toId: String(h1._id), giftKey: 'lollipop', context: { type: 'chat' } })

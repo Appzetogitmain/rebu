@@ -213,14 +213,14 @@ ok(r.status === 200 && (await goLive()).status === 403, 'switching it back on bl
 
 console.log('festival gifts switch')
 const fest = async () => (await pub()).gifts.filter(g => g.category === 'Festival').length
-ok(settings0.features.festivalGifts !== false && (await fest()) === 10, 'festival gifts are on by default (10 in the app)')
+ok(settings0.features.festivalGifts !== false && (await fest()) === 15, 'festival gifts are on by default (15 in the app)')
 r = await putCfg('settings', { ...settings0, features: { ...settings0.features, festivalGifts: false } })
 ok(r.status === 200 && (await fest()) === 0, 'admin switches festival gifts off: the app stops showing them')
 r = await sendGift('diya', 1)
 ok(r.status === 404, 'a festival gift can’t be sent while the switch is off', r.body)
 ok((await sendGift('lollipop', 1)).status === 201, 'other gifts still send')
 r = await putCfg('settings', settings0)
-ok(r.status === 200 && (await fest()) === 10 && (await sendGift('diya', 1)).status === 201, 'switching it back on brings them back')
+ok(r.status === 200 && (await fest()) === 15 && (await sendGift('diya', 1)).status === 201, 'switching it back on brings them back')
 
 console.log(`\n${passed} passed, ${fails} failed`)
 await disconnectDb()
