@@ -503,7 +503,7 @@ const CONTENT = {
     sections: [
       [
         'About the gifts',
-        'REBU’s gifts are 3D renders made for REBU. Some are our own models; the rest use the 3D models below, credited to their authors as their licences ask.',
+        'REBU’s gifts are illustrations and 3D renders made for REBU. Some 3D gifts are our own models; the rest use the 3D models below, credited to their authors as their licences ask.',
       ],
       ["Rose", "By alban · CC BY 4.0 · https://sketchfab.com/3d-models/none-fba071e7dece4d3c9dde49a0b8b64c0e"],
       ["Bouquet of red roses", "By alex.yefremov · CC BY 4.0 · https://sketchfab.com/3d-models/none-782946d280c647578b56af668f73f5f4"],

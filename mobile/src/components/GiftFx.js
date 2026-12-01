@@ -371,6 +371,9 @@ function Stage({ item, leaving, failed, onFinish, onFailure, w, h }) {
               }
               autoPlay
               loop
+              // Cached animations keep every frame in memory (tens of MB per
+              // gift) long after they play, so let each one go when it ends.
+              cacheComposition={false}
               resizeMode="contain"
               style={{ width: size, height: size }}
               onAnimationLoop={() =>

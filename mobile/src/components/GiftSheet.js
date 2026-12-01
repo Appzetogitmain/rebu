@@ -116,7 +116,8 @@ export default function GiftSheet({
           ))}
         </ScrollView>
       ) : null}
-      <ScrollView style={styles.gridScroll} contentContainerStyle={styles.grid}>
+      {/* A new key per tab so each tab opens at its cheapest gifts. */}
+      <ScrollView key={activeTab} style={styles.gridScroll} contentContainerStyle={styles.grid}>
         {shown.map(g => {
           const active = g.key === selected;
           return (
@@ -141,6 +142,8 @@ export default function GiftSheet({
                   { color: dark ? colors.white : colors.ink },
                 ]}
                 numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
               >
                 {g.name}
               </Txt>

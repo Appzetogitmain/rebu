@@ -217,10 +217,10 @@ export function HostCircles({ title, hosts, online, empty, onPress }) {
               style={styles.circle}
               onPress={() => onPress(h)}
             >
-              <View style={[styles.circleRing, online && styles.circleRingOn]}>
+              <View style={[styles.circleRing, (online || h.online) && styles.circleRingOn]}>
                 <Image
                   source={{ uri: h.photo }}
-                  style={[styles.circleImg, !online && styles.circleImgOff]}
+                  style={[styles.circleImg, !(online || h.online) && styles.circleImgOff]}
                 />
               </View>
               <Txt style={styles.circleName} numberOfLines={1}>
