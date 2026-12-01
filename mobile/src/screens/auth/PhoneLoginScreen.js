@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Dimensions, Keyboard, Pressable, StyleSheet, View } from 'react-native';
+import { Dimensions, Keyboard, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronDown, FlaskConical, ShieldCheck } from 'lucide-react-native';
-import { colors, fonts, radius, spacing } from '../../theme';
-import { DEMO_ACCOUNT } from '../../data/mock';
+import { ChevronDown, ShieldCheck } from 'lucide-react-native';
+import { colors, fonts, spacing } from '../../theme';
 import { post } from '../../api/client';
 import Screen from '../../components/Screen';
 import Header from '../../components/Header';
@@ -85,24 +84,6 @@ export default function PhoneLoginScreen({ navigation }) {
           </Txt>
         </View>
 
-        <Pressable
-          style={({ pressed }) => [styles.demo, pressed && { opacity: 0.7 }]}
-          onPress={() => setPhone(DEMO_ACCOUNT.phone)}
-        >
-          <View style={styles.demoIcon}>
-            <FlaskConical size={18} color={colors.secondary} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Txt variant="label">Demo login</Txt>
-            <Txt variant="small">
-              +91 {DEMO_ACCOUNT.phone} · OTP {DEMO_ACCOUNT.otp}
-            </Txt>
-          </View>
-          <Txt variant="label" color={colors.primary}>
-            Use
-          </Txt>
-        </Pressable>
-
         {error ? (
           <Txt variant="small" color={colors.danger} style={styles.sub}>
             {error}
@@ -145,24 +126,4 @@ const styles = StyleSheet.create({
   },
   phoneInput: { fontFamily: fonts.bold, fontSize: 18, letterSpacing: 1 },
   note: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 },
-  demo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginTop: 24,
-    padding: 14,
-    borderRadius: radius.md,
-    backgroundColor: '#F7F2FF',
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: '#CDBDFF',
-  },
-  demoIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
 });

@@ -7,13 +7,14 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ME } from '../data/mock';
 import {
   APP_VERSION,
   del,
   get,
+  getToken,
   loadToken,
   patch,
   post,
@@ -30,6 +31,23 @@ const AppContext = createContext(null);
 
 // Device-only preferences (everything else lives on the server).
 const STORE_KEY = 'rebu.state.v2';
+
+// Restoring the saved session at launch.
+const RESTORE_TIMEOUT_MS = 20000;
+const RESTORE_RETRY_MS = 5000;
+const withTimeout = (promise, ms) => {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('timeout')), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+};
+/** REBU itself said so: the login is no longer valid, or the account is blocked. */
+const sessionIsOver = e =>
+  (e.status === 401 && e.code === 'unauthorized') ||
+  (e.status === 403 && e.code === 'forbidden');
 
 export const HOST_RATE_TIERS = {
   video: [30, 40, 60, 80, 100, 150, 200, 300],
@@ -74,6 +92,8 @@ const EMPTY_STORE = {
 
 export function AppProvider({ children }) {
   const [authed, setAuthed] = useState(false);
+  // There is a saved login, but REBU couldn’t be reached to restore it yet.
+  const [reconnecting, setReconnecting] = useState(false);
   const [profileDone, setProfileDone] = useState(false);
   const [user, setUser] = useState(ME);
   const [coins, setCoins] = useState(0);
@@ -246,6 +266,7 @@ export function AppProvider({ children }) {
     disconnectSocket();
     await setToken(null);
     setAuthed(false);
+    setReconnecting(false);
     setProfileDone(false);
     setHostOnline(false);
     setIncomingCall(null);
@@ -288,6 +309,63 @@ export function AppProvider({ children }) {
     [applyServerUser, loadSession],
   );
 
+  // Live gifts, prices and settings. Without them the app falls back to its
+  // built-in lists, so keep trying until they load (and again on reconnect).
+  const configLoaded = useRef(false);
+  const loadConfig = useCallback(async () => {
+    if (configLoaded.current) return;
+    try {
+      const c = await get('/config');
+      // A Wi-Fi login page can answer 200 with no settings in it.
+      if (configLoaded.current || !c?.economy || !Array.isArray(c.gifts)) return;
+      applyEconomy(c.economy);
+      setConfig(c);
+      configLoaded.current = true;
+    } catch {
+      // tried again by the timer below
+    }
+  }, []);
+  useEffect(() => {
+    loadConfig();
+    const timer = setInterval(() => {
+      if (configLoaded.current) clearInterval(timer);
+      else loadConfig();
+    }, RESTORE_RETRY_MS);
+    return () => clearInterval(timer);
+  }, [loadConfig]);
+
+  /**
+   * Sign back in with the saved login. Anything but a clear "session over" from
+   * REBU (no internet, server trouble, a Wi-Fi login page) keeps the login and
+   * shows the reconnecting screen instead of the sign-in screen.
+   */
+  const restoring = useRef(false);
+  const restoreSession = useCallback(async () => {
+    if (restoring.current) return;
+    restoring.current = true;
+    let t = null;
+    try {
+      t = await loadToken();
+      if (t) {
+        const { user: u } = await withTimeout(get('/me'), RESTORE_TIMEOUT_MS);
+        if (getToken() !== t) return; // signed out while we waited
+        if (!u) throw new Error('unexpected reply');
+        loadConfig();
+        connectSocket(t);
+        applyServerUser(u);
+        setAuthed(true);
+        loadSession();
+      }
+      setReconnecting(false);
+    } catch (e) {
+      if (t && getToken() !== t) return;
+      if (sessionIsOver(e)) await endSession();
+      else setReconnecting(true);
+    } finally {
+      restoring.current = false;
+    }
+  }, [applyServerUser, endSession, loadConfig, loadSession]);
+
   const [hydratedSession, setHydratedSession] = useState(false);
   const [hydratedLocal, setHydratedLocal] = useState(false);
   useEffect(() => {
@@ -296,26 +374,21 @@ export function AppProvider({ children }) {
 
   useEffect(() => {
     setUnauthorizedHandler(() => endSession());
-    get('/config')
-      .then(c => {
-        applyEconomy(c.economy);
-        setConfig(c);
-      })
-      .catch(() => {});
-    (async () => {
-      const t = await loadToken();
-      if (!t) return;
-      try {
-        const { user: u } = await get('/me');
-        connectSocket(t);
-        applyServerUser(u);
-        setAuthed(true);
-        loadSession();
-      } catch (e) {
-        if (e.status === 401 || e.status === 403) await setToken(null);
-      }
-    })().finally(() => setHydratedSession(true));
-  }, [applyServerUser, endSession, loadSession]);
+    restoreSession().finally(() => setHydratedSession(true));
+  }, [endSession, restoreSession]);
+
+  // Keep trying while REBU can't be reached, and at once when the app reopens.
+  useEffect(() => {
+    if (!reconnecting) return;
+    const timer = setInterval(restoreSession, RESTORE_RETRY_MS);
+    const sub = AppState.addEventListener('change', s => {
+      if (s === 'active') restoreSession();
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [reconnecting, restoreSession]);
 
   useEffect(() => {
     AsyncStorage.getItem(STORE_KEY)
@@ -595,6 +668,8 @@ export function AppProvider({ children }) {
       exchangeDiamonds,
       greet,
       toggleFollow,
+      reconnecting,
+      restoreSession,
       signIn: () => setAuthed(true),
       completeProfile: () => setProfileDone(true),
       signOut,
@@ -602,6 +677,8 @@ export function AppProvider({ children }) {
     }),
     [
       hydrated,
+      reconnecting,
+      restoreSession,
       config,
       authed,
       profileDone,

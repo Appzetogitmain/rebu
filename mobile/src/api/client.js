@@ -5,14 +5,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 export const API_URL = 'https://rebu.live';
 
 // Keep in step with android/app/build.gradle versionName.
-export const APP_VERSION = '1.4.8';
+export const APP_VERSION = '1.4.9';
 
 const TOKEN_KEY = 'rebu.token.v1';
 let token = null;
 let onUnauthorized = null;
 
 export async function loadToken() {
-  token = await AsyncStorage.getItem(TOKEN_KEY).catch(() => null);
+  // A failed read throws: it must not look like "never signed in".
+  token = await AsyncStorage.getItem(TOKEN_KEY);
   return token;
 }
 export async function setToken(t) {
@@ -54,7 +55,16 @@ export async function api(method, path, body) {
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
     const e = json.error || {};
-    if (res.status === 401 && sentToken && sentToken === token) onUnauthorized?.();
+    // Only REBU's own reply ends the session. Wi-Fi login pages and proxies
+    // can answer 401 too, but without our error code.
+    if (
+      res.status === 401 &&
+      e.code === 'unauthorized' &&
+      sentToken &&
+      sentToken === token
+    ) {
+      onUnauthorized?.();
+    }
     throw new ApiError(
       res.status,
       e.code || 'error',

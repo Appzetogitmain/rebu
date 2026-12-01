@@ -625,8 +625,6 @@ export const ME = {
   completion: 80,
 };
 
-// Mock auth until the OTP API exists. Every number accepts MOCK_OTP; the demo
-// number is treated as an existing account and skips profile setup.
 // Coins charged to a user per chat message to a host.
 export const MESSAGE_COST = 10;
 
@@ -650,6 +648,3 @@ export const BANNERS = [
     colors: ['#1C1C1E', '#1C1C1E'],
   },
 ];
-
-export const MOCK_OTP = '123456';
-export const DEMO_ACCOUNT = { phone: '9999999999', otp: MOCK_OTP };

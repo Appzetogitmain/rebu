@@ -20,6 +20,7 @@ import { TabTopBarRight, TopBarView } from '../components/Live';
 
 import WelcomeScreen from '../screens/auth/WelcomeScreen';
 import PhoneLoginScreen from '../screens/auth/PhoneLoginScreen';
+import ReconnectScreen from '../screens/auth/ReconnectScreen';
 import OtpScreen from '../screens/auth/OtpScreen';
 import EmailAuthScreen from '../screens/auth/EmailAuthScreen';
 import ForgotPasswordScreen from '../screens/auth/ForgotPasswordScreen';
@@ -176,7 +177,8 @@ const renderHeader = props => <StackHeader {...props} />;
 const navigationRef = createNavigationContainerRef();
 
 export default function RootNavigator() {
-  const { hydrated, authed, incomingCall, setIncomingCall } = useApp();
+  const { hydrated, authed, reconnecting, incomingCall, setIncomingCall } =
+    useApp();
 
   // Ring the host wherever she is in the app.
   useEffect(() => {
@@ -189,6 +191,7 @@ export default function RootNavigator() {
   if (!hydrated) {
     return <View style={{ flex: 1, backgroundColor: colors.background }} />;
   }
+  if (reconnecting && !authed) return <ReconnectScreen />;
 
   return (
     <NavigationContainer ref={navigationRef} theme={theme}>
