@@ -1,16 +1,15 @@
 import { useState } from 'react'
 import { Eye, EyeOff, LockKeyhole, Mail } from 'lucide-react'
 import { useStore } from '../hooks/useStore'
-import { ROLES } from '../routes/nav'
 import { Button, Field, Input } from '../components/ui'
 
 // Dev-only shortcuts for the accounts backend/scripts/seed.js creates.
 const DEMO_ADMINS = import.meta.env.DEV
   ? [
-      { role: 'super_admin', email: 'admin@rebu.app', password: 'admin123' },
-      { role: 'moderator', email: 'priya@rebu.app', password: 'mod123' },
-      { role: 'finance', email: 'neha@rebu.app', password: 'finance123' },
-      { role: 'support', email: 'rohit@rebu.app', password: 'support123' },
+      { role: 'Super admin', email: 'admin@rebu.app', password: 'admin123' },
+      { role: 'Moderator', email: 'priya@rebu.app', password: 'mod123' },
+      { role: 'Finance', email: 'neha@rebu.app', password: 'finance123' },
+      { role: 'Support', email: 'rohit@rebu.app', password: 'support123' },
     ]
   : []
 
@@ -106,7 +105,7 @@ export default function LoginPage() {
                     setError(null)
                   }}
                 >
-                  <span>{ROLES[a.role]?.label}</span>
+                  <span>{a.role}</span>
                   <span className="a-mono a-muted">{a.email}</span>
                 </button>
               ))}

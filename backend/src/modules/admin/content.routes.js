@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { ah, parse, paging, paged } from '../../core/http.js'
 import { badRequest, conflict, notFound } from '../../core/errors.js'
-import { requireAdmin } from '../../core/auth.js'
+import { allow, requireAdmin } from '../../core/auth.js'
 import { Admin } from '../admins/admin.model.js'
 import { audit } from '../audit/audit.model.js'
 import { User } from '../users/user.model.js'
@@ -11,7 +11,10 @@ import { DAY, rx, withId } from './admin.util.js'
 import { deliverBroadcast } from '../notifications/notifications.js'
 
 export const contentAdmin = Router()
-contentAdmin.use(requireAdmin(Admin, 'content'))
+contentAdmin.use(requireAdmin(Admin))
+contentAdmin.use('/banners', allow('banners'))
+contentAdmin.use('/notifications', allow('notifications'))
+contentAdmin.use('/pages', allow('pages'))
 
 const deeplink = z.string().trim().regex(/^rebu:\/\/\S+$/, 'Deeplinks start with rebu://')
 const httpUrl = z.string().trim().regex(/^https?:\/\/\S+$/, 'Use a full http(s) URL')

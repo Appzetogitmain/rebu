@@ -1,8 +1,9 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { CloudOff, Loader2, Lock } from 'lucide-react'
 import { useStore } from '../hooks/useStore'
-import { canAccess } from './nav'
+import { canAccess, homeOf } from './nav'
 import Layout from '../components/Layout'
+import { FirstPasswordScreen } from '../components/ChangePassword'
 import { Button, Empty } from '../components/ui'
 
 import LoginPage from '../pages/LoginPage'
@@ -38,18 +39,18 @@ import AppSettingsPage from '../pages/settings/AppSettingsPage'
 import AdminsPage from '../pages/settings/AdminsPage'
 import AuditPage from '../pages/settings/AuditPage'
 
-/** Shows the page only if the signed-in admin's role covers its section. */
-function Guard({ section, children }) {
+/** Shows the page only if the signed-in admin's role includes it. */
+function Guard({ page, children }) {
   const { me } = useStore()
-  if (canAccess(me.role, section)) return children
+  if (canAccess(me, page)) return children
   return (
     <div className="a-card">
-      <Empty icon={Lock} title="No access" text="Your role doesn’t include this section. Ask a super admin if you need it." />
+      <Empty icon={Lock} title="No access" text="Your role doesn’t include this page. Ask a super admin if you need it." />
     </div>
   )
 }
 
-const g = (section, el) => <Guard section={section}>{el}</Guard>
+const g = (page, el) => <Guard page={page}>{el}</Guard>
 
 function Splash({ children }) {
   return (
@@ -93,17 +94,20 @@ export default function AdminRoutes() {
     )
   }
 
+  // A new or reset account chooses its own password before anything else.
+  if (me.mustChangePassword) return <FirstPasswordScreen />
+
   return (
     <Routes>
       <Route path="login" element={<Navigate to="/admin" replace />} />
       <Route element={<Layout />}>
-        <Route index element={g('dashboard', <DashboardPage />)} />
+        <Route index element={canAccess(me, 'dashboard') || !homeOf(me) ? g('dashboard', <DashboardPage />) : <Navigate to={homeOf(me)} replace />} />
         <Route path="users" element={g('users', <UsersPage />)} />
         <Route path="users/:id" element={g('users', <UserDetailPage />)} />
         <Route path="hosts" element={g('hosts', <HostsPage />)} />
         <Route path="hosts/:id" element={g('hosts', <HostDetailPage />)} />
-        <Route path="host-targets" element={g('hosts', <TargetsPage />)} />
-        <Route path="host-targets/:id" element={g('hosts', <TargetsPage />)} />
+        <Route path="host-targets" element={g('host_targets', <TargetsPage />)} />
+        <Route path="host-targets/:id" element={g('host_targets', <TargetsPage />)} />
         <Route path="host-applications" element={g('applications', <ApplicationsPage />)} />
         <Route path="host-applications/:id" element={g('applications', <ApplicationReviewPage />)} />
         <Route path="agencies" element={g('agencies', <AgenciesPage />)} />
@@ -112,24 +116,24 @@ export default function AdminRoutes() {
         <Route path="moments" element={g('moments', <MomentsPage />)} />
         <Route path="reports" element={g('reports', <ReportsPage />)} />
         <Route path="support" element={g('support', <SupportPage />)} />
-        <Route path="finance/revenue" element={g('finance', <RevenuePage />)} />
-        <Route path="finance/transactions" element={g('finance', <TransactionsPage />)} />
-        <Route path="finance/withdrawals" element={g('finance', <WithdrawalsPage />)} />
-        <Route path="finance/disputes" element={g('finance', <DisputesPage />)} />
-        <Route path="monetization/economy" element={g('monetization', <EconomyPage />)} />
-        <Route path="monetization/coin-packs" element={g('monetization', <CoinPacksPage />)} />
-        <Route path="monetization/gifts" element={g('monetization', <GiftsPage />)} />
-        <Route path="monetization/host-levels" element={g('monetization', <HostLevelsPage />)} />
-        <Route path="monetization/frames" element={g('monetization', <SenderFramesPage />)} />
-        <Route path="monetization/vip" element={g('monetization', <VipPage />)} />
-        <Route path="monetization/store" element={g('monetization', <StoreTasksPage />)} />
-        <Route path="content/banners" element={g('content', <BannersPage />)} />
-        <Route path="content/notifications" element={g('content', <NotificationsPage />)} />
-        <Route path="content/pages" element={g('content', <PagesPage />)} />
+        <Route path="finance/revenue" element={g('revenue', <RevenuePage />)} />
+        <Route path="finance/transactions" element={g('transactions', <TransactionsPage />)} />
+        <Route path="finance/withdrawals" element={g('withdrawals', <WithdrawalsPage />)} />
+        <Route path="finance/disputes" element={g('disputes', <DisputesPage />)} />
+        <Route path="monetization/economy" element={g('economy', <EconomyPage />)} />
+        <Route path="monetization/coin-packs" element={g('coin_packs', <CoinPacksPage />)} />
+        <Route path="monetization/gifts" element={g('gifts', <GiftsPage />)} />
+        <Route path="monetization/host-levels" element={g('host_levels', <HostLevelsPage />)} />
+        <Route path="monetization/frames" element={g('frames', <SenderFramesPage />)} />
+        <Route path="monetization/vip" element={g('vip', <VipPage />)} />
+        <Route path="monetization/store" element={g('store', <StoreTasksPage />)} />
+        <Route path="content/banners" element={g('banners', <BannersPage />)} />
+        <Route path="content/notifications" element={g('notifications', <NotificationsPage />)} />
+        <Route path="content/pages" element={g('pages', <PagesPage />)} />
         <Route path="settings" element={g('settings', <AppSettingsPage />)} />
         <Route path="settings/admins" element={g('admins', <AdminsPage />)} />
         <Route path="settings/audit" element={g('audit', <AuditPage />)} />
-        <Route path="*" element={<Navigate to="/admin" replace />} />
+        <Route path="*" element={<Navigate to={homeOf(me) || '/admin'} replace />} />
       </Route>
     </Routes>
   )

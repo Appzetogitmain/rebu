@@ -2,6 +2,7 @@ import http from 'node:http'
 import { env } from './config/env.js'
 import { connectDb, disconnectDb } from './config/db.js'
 import { loadConfig } from './modules/config/config.service.js'
+import { ensureStarterRoles } from './modules/admins/admin.model.js'
 import { initRealtime } from './core/realtime.js'
 import { callSocketHooks } from './modules/calls/calls.service.js'
 import { rejoinLiveRooms } from './modules/lives/lives.service.js'
@@ -11,6 +12,7 @@ import { startupHooks, shutdownHooks } from './hooks.js'
 
 await connectDb()
 await loadConfig()
+await ensureStarterRoles()
 
 const server = http.createServer(createApp())
 // Ends a call if a participant's last socket drops and doesn't come back;

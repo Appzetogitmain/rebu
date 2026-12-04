@@ -5,7 +5,6 @@ import { useStore } from '../../hooks/useStore'
 import { useToast } from '../../hooks/useToast'
 import { serverTable, useApi, usePaging } from '../../hooks/useApi'
 import { api, errorText } from '../../api/client'
-import { canAccess } from '../../routes/nav'
 import { Button, Card, Confirm, DataTable, PageHeader, SearchInput, Seg, Select, Status, Who } from '../../components/ui'
 import { CategoryChip } from '../../components/LevelChips'
 import { categoryOf } from '../../utils/levels'
@@ -30,7 +29,7 @@ function useDebounced(value, delay = 300) {
 const total = res => res.data?.total ?? 0
 
 export default function HostsPage() {
-  const { db, me } = useStore()
+  const { db } = useStore()
   const toast = useToast()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
@@ -43,7 +42,7 @@ export default function HostsPage() {
 
   const term = useDebounced(q.trim())
 
-  const agenciesRes = useApi(canAccess(me.role, 'agencies') ? '/admin/agencies' : null, { limit: 100 })
+  const agenciesRes = useApi('/admin/agencies', { limit: 100 })
   const agencies = useMemo(() => agenciesRes.data?.items || [], [agenciesRes.data])
   const agencyById = useMemo(() => Object.fromEntries(agencies.map(a => [a.id, a])), [agencies])
 

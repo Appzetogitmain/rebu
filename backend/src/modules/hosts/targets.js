@@ -140,7 +140,7 @@ hostTargetRoutes.post(
 // ---- Admin routes (mounted at /api/admin/targets) --------------------------------
 
 export const targetsAdmin = Router()
-targetsAdmin.use(requireAdmin(Admin, 'hosts'))
+targetsAdmin.use(requireAdmin(Admin, 'host_targets'))
 
 const targetBody = z
   .object({

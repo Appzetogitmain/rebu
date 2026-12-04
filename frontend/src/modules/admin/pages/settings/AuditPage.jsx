@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, ScrollText } from 'lucide-react'
-import { useStore } from '../../hooks/useStore'
 import { serverTable, useApi, usePaging } from '../../hooks/useApi'
 import { api, errorText } from '../../api/client'
 import { useToast } from '../../hooks/useToast'
 import { Button, Card, DataTable, Empty, PageHeader, SearchInput, Seg, Select, Who } from '../../components/ui'
 import { ago, dateTime, exportCsv } from '../../utils/format'
-import { ROLES, canAccess } from '../../routes/nav'
+
 
 const RANGES = [
   { value: '24h', label: '24h', days: 1 },
@@ -26,7 +25,6 @@ function useDebounced(value, delay = 300) {
 }
 
 export default function AuditPage() {
-  const { me } = useStore()
   const toast = useToast()
   const [q, setQ] = useState('')
   const [admin, setAdmin] = useState('all')
@@ -39,7 +37,7 @@ export default function AuditPage() {
   const res = useApi('/admin/audit', pg.query)
   const rows = res.data?.items || []
   // Avatars and roles for the admin column (the list needs the admins section).
-  const team = useApi(canAccess(me.role, 'admins') ? '/admin/admins' : null)
+  const team = useApi('/admin/admins')
 
   const byName = useMemo(() => new Map((team.data?.items || []).map(a => [a.name, a])), [team.data])
   const adminNames = useMemo(
@@ -88,7 +86,7 @@ export default function AuditPage() {
       label: 'Admin',
       render: e => {
         const a = byName.get(e.admin)
-        return <Who src={a?.avatar} name={e.admin} sub={a ? ROLES[a.role]?.label : e.admin === 'System' ? 'Automatic' : 'Former admin'} size={30} />
+        return <Who src={a?.avatar} name={e.admin} sub={a ? a.roleName || 'Admin' : e.admin === 'System' ? 'Automatic' : 'Former admin'} size={30} />
       },
     },
     { key: 'action', label: 'Action', render: e => <span className="a-strong" style={{ fontWeight: 600 }}>{e.action}</span> },

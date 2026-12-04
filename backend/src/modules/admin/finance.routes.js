@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { ah, parse, paging, paged } from '../../core/http.js'
 import { badRequest, conflict, notFound } from '../../core/errors.js'
-import { requireAdmin } from '../../core/auth.js'
+import { allow, requireAdmin } from '../../core/auth.js'
 import { toUser } from '../../core/realtime.js'
 import { notify } from '../notifications/notifications.js'
 import { Admin } from '../admins/admin.model.js'
@@ -16,7 +16,13 @@ import { DAY, dayExpr, dayKeys, istDayStart, round2, rx, sorting, withId, whoMap
 import { idInfo } from './hosts.routes.js'
 
 export const financeAdmin = Router()
-financeAdmin.use(requireAdmin(Admin, 'finance'))
+financeAdmin.use(requireAdmin(Admin))
+financeAdmin.use('/transactions', allow('transactions'))
+financeAdmin.use('/withdrawals', allow('withdrawals'))
+financeAdmin.use('/disputes', allow('disputes'))
+financeAdmin.use('/gifts', allow('gifts'))
+// Revenue figures also show on the dashboard and the coin packs page.
+financeAdmin.use('/revenue', allow('revenue', 'dashboard', 'coin_packs'))
 
 const idList = z.array(z.string().regex(/^[a-f\d]{24}$/i)).min(1).max(200)
 const since = days => (days ? new Date(Date.now() - Number(days) * DAY) : null)

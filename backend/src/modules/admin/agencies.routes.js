@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { ah, parse, paging, paged } from '../../core/http.js'
 import { badRequest, conflict, notFound } from '../../core/errors.js'
-import { requireAdmin } from '../../core/auth.js'
+import { allow, allowRead, requireAdmin } from '../../core/auth.js'
 import { Admin } from '../admins/admin.model.js'
 import { audit } from '../audit/audit.model.js'
 import { User } from '../users/user.model.js'
@@ -11,7 +11,9 @@ import { Earning } from '../earnings/earnings.models.js'
 import { balancesFor, round2, rx, sorting, withId } from './admin.util.js'
 
 export const agenciesAdmin = Router()
-agenciesAdmin.use(requireAdmin(Admin, 'agencies'))
+agenciesAdmin.use(requireAdmin(Admin))
+agenciesAdmin.get('/', allowRead(['hosts'], ['agencies']))
+agenciesAdmin.use(allow('agencies'))
 
 const agencyBody = z
   .object({

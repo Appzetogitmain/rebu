@@ -247,10 +247,10 @@ function HostDetail({ d, reload }) {
   const [modal, setModal] = useState(null) // rates | level | agency | earnings | suspend | ban | offline
   const h = d.host
   const id = h.id
-  const canAudit = canAccess(me.role, 'audit')
+  const canAudit = canAccess(me, 'audit')
   const historyRes = useApi(canAudit && tab === 'history' ? '/admin/audit' : null, { target: id, limit: 50 })
   const history = historyRes.data?.items || []
-  const agenciesRes = useApi(modal === 'agency' && canAccess(me.role, 'agencies') ? '/admin/agencies' : null, { limit: 100 })
+  const agenciesRes = useApi(modal === 'agency' ? '/admin/agencies' : null, { limit: 100 })
 
   const calls = d.calls.map(c => ({ ...c, status: callStatus(c.status), ts: c.connectedAt || c.createdAt, coins: c.chargedCoins || 0, hostNet: c.hostNet || 0 }))
   const lives = d.lives.map(l => ({ ...l, startedAt: l.startedAt || l.createdAt }))
@@ -466,7 +466,7 @@ function HostDetail({ d, reload }) {
             rows={calls}
             initialSort={{ key: 'ts', dir: 'desc' }}
             columns={[
-              { key: 'user', label: 'User', render: c => <Who src={c.user?.avatar} name={c.user?.name || 'User'} sub={c.id} to={canAccess(me.role, 'users') ? `/admin/users/${c.user?.id}` : undefined} /> },
+              { key: 'user', label: 'User', render: c => <Who src={c.user?.avatar} name={c.user?.name || 'User'} sub={c.id} to={canAccess(me, 'users') ? `/admin/users/${c.user?.id}` : undefined} /> },
               { key: 'type', label: 'Type', render: c => label(c.type) },
               { key: 'ts', label: 'When', sort: c => c.ts, render: c => <span className="a-nowrap">{dateTime(c.ts)}</span> },
               { key: 'duration', label: 'Duration', align: 'right', sort: c => c.duration || 0, render: c => duration(c.duration) },
@@ -567,7 +567,7 @@ function HostDetail({ d, reload }) {
                   </span>
                 ),
               },
-              { key: 'reporter', label: 'Reported by', render: r => <Who src={r.reporter.avatar} name={r.reporter.name} sub={r.reporter.id} size={30} to={canAccess(me.role, 'users') ? `/admin/users/${r.reporter.id}` : undefined} /> },
+              { key: 'reporter', label: 'Reported by', render: r => <Who src={r.reporter.avatar} name={r.reporter.name} sub={r.reporter.id} size={30} to={canAccess(me, 'users') ? `/admin/users/${r.reporter.id}` : undefined} /> },
               { key: 'ts', label: 'When', sort: r => r.ts, render: r => <span className="a-nowrap">{ago(r.ts)}</span> },
               { key: 'priority', label: 'Priority', render: r => <Status value={r.priority} /> },
               {

@@ -31,8 +31,8 @@ export default function DashboardPage() {
   const { me } = useStore()
   const [range, setRange] = useState(7)
   const res = useApi('/admin/dashboard', { days: range })
-  const hostsTotal = useApi(canAccess(me.role, 'hosts') ? '/admin/hosts' : null, { limit: 1 })
-  const revenue = useApi(canAccess(me.role, 'finance') ? '/admin/finance/revenue' : null, { days: 30 })
+  const hostsTotal = useApi('/admin/hosts', { limit: 1 })
+  const revenue = useApi('/admin/finance/revenue', { days: 30 })
   useAdminEvent(LIVE_EVENTS, res.reload)
 
   return (
@@ -65,12 +65,12 @@ function Body({ d, range, hostsTotal, revenue }) {
   const at = d.attention
 
   const attention = [
-    { section: 'applications', to: '/admin/host-applications', icon: BadgeCheck, label: 'Host applications to review', value: at.pendingApplications },
-    { section: 'finance', to: '/admin/finance/withdrawals', icon: Wallet, label: 'Withdrawals waiting', value: at.withdrawalsRequested.count, extra: inr(at.withdrawalsRequested.amount) },
-    { section: 'reports', to: '/admin/reports', icon: Flag, label: 'Open reports', value: at.openReports.count, extra: `${at.openReports.high} high priority` },
-    { section: 'finance', to: '/admin/finance/disputes', icon: Scale, label: 'Earning disputes', value: at.openDisputes },
-    { section: 'support', to: '/admin/support', icon: LifeBuoy, label: 'Open support tickets', value: at.openTickets },
-  ].filter(a => canAccess(me.role, a.section))
+    { page: 'applications', to: '/admin/host-applications', icon: BadgeCheck, label: 'Host applications to review', value: at.pendingApplications },
+    { page: 'withdrawals', to: '/admin/finance/withdrawals', icon: Wallet, label: 'Withdrawals waiting', value: at.withdrawalsRequested.count, extra: inr(at.withdrawalsRequested.amount) },
+    { page: 'reports', to: '/admin/reports', icon: Flag, label: 'Open reports', value: at.openReports.count, extra: `${at.openReports.high} high priority` },
+    { page: 'disputes', to: '/admin/finance/disputes', icon: Scale, label: 'Earning disputes', value: at.openDisputes },
+    { page: 'support', to: '/admin/support', icon: LifeBuoy, label: 'Open support tickets', value: at.openTickets },
+  ].filter(a => canAccess(me, a.page))
 
   const byMethod = (revenue?.byMethod || []).map(m => ({ label: label(m.method), value: m.revenue }))
 
@@ -138,7 +138,7 @@ function Body({ d, range, hostsTotal, revenue }) {
           subtitle={`By earnings · last ${range} days`}
           padded={false}
           actions={
-            canAccess(me.role, 'hosts') ? (
+            canAccess(me, 'hosts') ? (
               <Link to="/admin/hosts" className="a-small a-strong" style={{ color: 'var(--brand)' }}>
                 All hosts
               </Link>
@@ -160,7 +160,7 @@ function Body({ d, range, hostsTotal, revenue }) {
                   {d.topHosts.map(h => (
                     <tr key={h.id}>
                       <td>
-                        <Who src={h.avatar} name={h.name} to={canAccess(me.role, 'hosts') ? `/admin/hosts/${h.id}` : undefined} />
+                        <Who src={h.avatar} name={h.name} to={canAccess(me, 'hosts') ? `/admin/hosts/${h.id}` : undefined} />
                       </td>
                       <td className="right">{num(h.minutes)}</td>
                       <td className="right">{num(h.coins)}</td>

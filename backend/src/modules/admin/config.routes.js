@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { ah, parse } from '../../core/http.js'
 import { forbidden, notFound } from '../../core/errors.js'
 import { requireAdmin } from '../../core/auth.js'
+import { CONFIG_PAGE } from '../admins/permissions.js'
 import { Admin } from '../admins/admin.model.js'
 import { audit } from '../audit/audit.model.js'
 import { getConfig, setConfig } from '../config/config.service.js'
@@ -225,8 +226,6 @@ const settings = z
   .refine(s => s.otp.resendSecs < s.otp.expirySecs, { message: 'Resend wait must be shorter than expiry', path: ['otp', 'resendSecs'] })
 
 const SCHEMAS = { economy, coinPacks, gifts, hostCategories, hostLevels, senderTiers, rateTiers, vipTiers, royalClub, storeItems, tasks, families, diamondsPerCoin, settings }
-const SECTION = { settings: 'settings' } // everything else is monetization
-const sectionOf = key => SECTION[key] || 'monetization'
 
 // ── Diff summary for the audit log ───────────────────────────────────────
 const keyOf = x => (x && typeof x === 'object' ? x.id ?? x.key ?? x.level : undefined)
@@ -268,7 +267,7 @@ configAdmin.put(
   ah(async (req, res) => {
     const { key } = req.params
     if (!CONFIG_KEYS.includes(key) || !SCHEMAS[key]) throw notFound('Config key')
-    if (!req.admin.can(sectionOf(key))) throw forbidden()
+    if (!CONFIG_PAGE[key] || !req.admin.can(CONFIG_PAGE[key])) throw forbidden()
     // Accept either the raw value or { value }.
     const raw = req.body && typeof req.body === 'object' && !Array.isArray(req.body) && 'value' in req.body ? req.body.value : req.body
     const value = parse(SCHEMAS[key], raw)

@@ -135,3 +135,27 @@ dashboardAdmin.get(
     })
   }),
 )
+
+// ── Sidebar badges ───────────────────────────────────────────────────────
+// Every admin sees the counters for the pages their role opens, and nothing else
+// (the full dashboard above needs the dashboard page).
+export const badgesAdmin = Router()
+badgesAdmin.use(requireAdmin(Admin))
+
+badgesAdmin.get(
+  '/',
+  ah(async (req, res) => {
+    const a = req.admin
+    const Live = optModel('Live')
+    const when = (page, q) => (a.can(page) ? q : null)
+    const [pendingApplications, withdrawalsRequested, openReports, openDisputes, openTickets, liveNow] = await Promise.all([
+      when('applications', HostApplication.countDocuments({ status: 'pending' })),
+      when('withdrawals', Withdrawal.countDocuments({ status: 'requested' })),
+      when('reports', Report.countDocuments({ status: 'open' })),
+      when('disputes', Dispute.countDocuments({ status: 'open' })),
+      when('support', SupportTicket.countDocuments({ status: 'open' })),
+      when('lives', Live ? Live.countDocuments({ status: 'live' }) : 0),
+    ])
+    res.json({ pendingApplications, withdrawalsRequested, openReports, openDisputes, openTickets, liveNow })
+  }),
+)

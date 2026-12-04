@@ -22,14 +22,14 @@ let counter = 0
 const newId = prefix =>
   `${prefix}${Date.now().toString(36).toUpperCase()}${(counter++).toString(36)}`
 
-// Sidebar badges, from the dashboard's "needs attention" block.
+// Sidebar badges. The server only counts pages this admin's role opens (others are null).
 const countsFrom = d => ({
-  pendingApplications: d.attention?.pendingApplications || 0,
-  withdrawalsRequested: d.attention?.withdrawalsRequested?.count || 0,
-  openReports: d.attention?.openReports?.count || 0,
-  openDisputes: d.attention?.openDisputes || 0,
-  openTickets: d.attention?.openTickets || 0,
-  liveNow: d.live?.activeLives || 0,
+  pendingApplications: d.pendingApplications || 0,
+  withdrawalsRequested: d.withdrawalsRequested || 0,
+  openReports: d.openReports || 0,
+  openDisputes: d.openDisputes || 0,
+  openTickets: d.openTickets || 0,
+  liveNow: d.liveNow || 0,
 })
 
 export default function StoreProvider({ children }) {
@@ -88,18 +88,22 @@ export default function StoreProvider({ children }) {
     })
   }, [auth, applySession, signOut])
 
+  const refreshMe = useCallback(admin => setMe(m => ({ ...m, ...admin, id: admin.id || admin._id })), [])
+
   const retryBoot = useCallback(() => {
     setBootError(null)
     fetchSession().then(applySession).catch(e => setBootError(errorText(e)))
   }, [applySession])
 
   const refreshCounts = useCallback(() => {
-    api.get('/admin/dashboard', { days: 7 }).then(d => setCounts(countsFrom(d)), () => {})
+    api.get('/admin/badges').then(d => setCounts(countsFrom(d)), () => {})
   }, [])
 
   // Badges: on sign-in, every minute, and when the server pushes something new.
+  const mustChange = !!me?.mustChangePassword
   useEffect(() => {
-    if (auth !== 'in') return
+    // Nothing but the password screen loads until a temporary password is changed.
+    if (auth !== 'in' || mustChange) return
     let timer = null
     const soon = () => {
       clearTimeout(timer)
@@ -113,7 +117,7 @@ export default function StoreProvider({ children }) {
       clearInterval(iv)
       offs.forEach(off => off())
     }
-  }, [auth, refreshCounts])
+  }, [auth, mustChange, refreshCounts])
 
   const login = useCallback(
     async (email, password) => {
@@ -198,8 +202,9 @@ export default function StoreProvider({ children }) {
       login,
       logout,
       reset,
+      refreshMe,
     }),
-    [view, me, auth, bootError, retryBoot, configMeta, counts, refreshCounts, setConfig, refreshConfig, update, create, remove, login, logout, reset],
+    [view, me, auth, bootError, retryBoot, configMeta, counts, refreshCounts, setConfig, refreshConfig, update, create, remove, login, logout, reset, refreshMe],
   )
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>

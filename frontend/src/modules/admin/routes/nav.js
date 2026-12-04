@@ -29,62 +29,62 @@ import {
   Wallet,
 } from 'lucide-react'
 
-export const ROLES = {
-  super_admin: { label: 'Super admin', sections: '*' },
-  moderator: {
-    label: 'Moderator',
-    sections: ['dashboard', 'users', 'hosts', 'applications', 'agencies', 'calls', 'lives', 'moments', 'reports', 'support', 'content'],
-  },
-  finance: {
-    label: 'Finance',
-    sections: ['dashboard', 'users', 'hosts', 'agencies', 'finance', 'monetization'],
-  },
-  support: {
-    label: 'Support',
-    sections: ['dashboard', 'users', 'hosts', 'calls', 'reports', 'support'],
-  },
+export const SUPER_ADMIN = 'super_admin'
+
+/**
+ * Can this admin open this page? `me.pages` comes from the server: '*' for the
+ * super admin, otherwise the pages their role opens. Pass several pages to
+ * allow any of them.
+ */
+export const canAccess = (me, ...pages) => {
+  const p = me?.pages
+  return p === '*' || (Array.isArray(p) && pages.some(x => p.includes(x)))
 }
 
-export const canAccess = (role, section) => {
-  const r = ROLES[role]
-  if (!r) return false
-  return r.sections === '*' || r.sections.includes(section)
+/** Where this admin lands: the Dashboard if their role has it, else their first sidebar page. */
+export const homeOf = me => {
+  if (canAccess(me, 'dashboard')) return '/admin'
+  for (const g of NAV) for (const i of g.items) if (canAccess(me, i.page)) return i.to
+  return null
 }
 
-/** Sidebar. `section` drives permissions; `badge(counts)` shows a live counter (see StoreProvider counts). */
+/** The admin's role name, as the server sent it. */
+export const roleLabel = me => (me?.role === SUPER_ADMIN ? 'Super admin' : me?.roleName || 'Sub-admin')
+
+/** Sidebar. `page` is the permission a role needs to see it (one per item, mirrored in backend/src/modules/admins/permissions.js); `badge(counts)` shows a live counter (see StoreProvider counts). */
 export const NAV = [
   {
     title: 'Overview',
-    items: [{ to: '/admin', label: 'Dashboard', icon: LayoutDashboard, section: 'dashboard', end: true }],
+    items: [{ to: '/admin', label: 'Dashboard', icon: LayoutDashboard, page: 'dashboard', end: true }],
   },
   {
     title: 'People',
     items: [
-      { to: '/admin/users', label: 'Users', icon: UserRound, section: 'users' },
-      { to: '/admin/hosts', label: 'Hosts', icon: UsersRound, section: 'hosts' },
-      { to: '/admin/host-targets', label: 'Host targets', icon: Target, section: 'hosts' },
+      { to: '/admin/users', label: 'Users', icon: UserRound, page: 'users' },
+      { to: '/admin/hosts', label: 'Hosts', icon: UsersRound, page: 'hosts' },
+      { to: '/admin/host-targets', label: 'Host targets', icon: Target, page: 'host_targets' },
       {
         to: '/admin/host-applications',
         label: 'Host applications',
         icon: BadgeCheck,
-        section: 'applications',
+        page: 'applications',
         badge: c => c.pendingApplications,
       },
-      { to: '/admin/agencies', label: 'Agencies', icon: Building2, section: 'agencies' },
+      { to: '/admin/agencies', label: 'Agencies', icon: Building2, page: 'agencies' },
     ],
   },
   {
     title: 'Activity',
     items: [
-      { to: '/admin/calls', label: 'Calls', icon: PhoneCall, section: 'calls' },
+      { to: '/admin/calls', label: 'Calls', icon: PhoneCall, page: 'calls' },
       {
         to: '/admin/lives',
         label: 'Lives & rooms',
         icon: Radio,
-        section: 'lives',
+        page: 'lives',
         badge: c => c.liveNow,
       },
-      { to: '/admin/moments', label: 'Moments', icon: Image, section: 'moments' },
+      { to: '/admin/moments', label: 'Moments', icon: Image, page: 'moments' },
     ],
   },
   {
@@ -94,14 +94,14 @@ export const NAV = [
         to: '/admin/reports',
         label: 'Reports',
         icon: Flag,
-        section: 'reports',
+        page: 'reports',
         badge: c => c.openReports,
       },
       {
         to: '/admin/support',
         label: 'Support tickets',
         icon: LifeBuoy,
-        section: 'support',
+        page: 'support',
         badge: c => c.openTickets,
       },
     ],
@@ -109,20 +109,20 @@ export const NAV = [
   {
     title: 'Finance',
     items: [
-      { to: '/admin/finance/revenue', label: 'Revenue', icon: BarChart3, section: 'finance' },
-      { to: '/admin/finance/transactions', label: 'Transactions', icon: ReceiptText, section: 'finance' },
+      { to: '/admin/finance/revenue', label: 'Revenue', icon: BarChart3, page: 'revenue' },
+      { to: '/admin/finance/transactions', label: 'Transactions', icon: ReceiptText, page: 'transactions' },
       {
         to: '/admin/finance/withdrawals',
         label: 'Withdrawals',
         icon: Wallet,
-        section: 'finance',
+        page: 'withdrawals',
         badge: c => c.withdrawalsRequested,
       },
       {
         to: '/admin/finance/disputes',
         label: 'Earning disputes',
         icon: Scale,
-        section: 'finance',
+        page: 'disputes',
         badge: c => c.openDisputes,
       },
     ],
@@ -130,29 +130,29 @@ export const NAV = [
   {
     title: 'Monetization',
     items: [
-      { to: '/admin/monetization/economy', label: 'Economy & commission', icon: CircleDollarSign, section: 'monetization' },
-      { to: '/admin/monetization/coin-packs', label: 'Coin packs', icon: Coins, section: 'monetization' },
-      { to: '/admin/monetization/gifts', label: 'Gifts', icon: Gift, section: 'monetization' },
-      { to: '/admin/monetization/host-levels', label: 'Host levels & prices', icon: Sparkles, section: 'monetization' },
-      { to: '/admin/monetization/frames', label: 'Sender frames', icon: CircleUserRound, section: 'monetization' },
-      { to: '/admin/monetization/vip', label: 'VIP & Royal Club', icon: Crown, section: 'monetization' },
-      { to: '/admin/monetization/store', label: 'Store, tasks & families', icon: ShoppingBag, section: 'monetization' },
+      { to: '/admin/monetization/economy', label: 'Economy & commission', icon: CircleDollarSign, page: 'economy' },
+      { to: '/admin/monetization/coin-packs', label: 'Coin packs', icon: Coins, page: 'coin_packs' },
+      { to: '/admin/monetization/gifts', label: 'Gifts', icon: Gift, page: 'gifts' },
+      { to: '/admin/monetization/host-levels', label: 'Host levels & prices', icon: Sparkles, page: 'host_levels' },
+      { to: '/admin/monetization/frames', label: 'Sender frames', icon: CircleUserRound, page: 'frames' },
+      { to: '/admin/monetization/vip', label: 'VIP & Royal Club', icon: Crown, page: 'vip' },
+      { to: '/admin/monetization/store', label: 'Store, tasks & families', icon: ShoppingBag, page: 'store' },
     ],
   },
   {
     title: 'Content',
     items: [
-      { to: '/admin/content/banners', label: 'Banners & events', icon: Megaphone, section: 'content' },
-      { to: '/admin/content/notifications', label: 'Push notifications', icon: BellRing, section: 'content' },
-      { to: '/admin/content/pages', label: 'Pages & policies', icon: FileText, section: 'content' },
+      { to: '/admin/content/banners', label: 'Banners & events', icon: Megaphone, page: 'banners' },
+      { to: '/admin/content/notifications', label: 'Push notifications', icon: BellRing, page: 'notifications' },
+      { to: '/admin/content/pages', label: 'Pages & policies', icon: FileText, page: 'pages' },
     ],
   },
   {
     title: 'System',
     items: [
-      { to: '/admin/settings', label: 'App settings', icon: Settings, section: 'settings', end: true },
-      { to: '/admin/settings/admins', label: 'Admins & roles', icon: ShieldCheck, section: 'admins' },
-      { to: '/admin/settings/audit', label: 'Audit log', icon: ScrollText, section: 'audit' },
+      { to: '/admin/settings', label: 'App settings', icon: Settings, page: 'settings', end: true },
+      { to: '/admin/settings/admins', label: 'Sub-admins & roles', icon: ShieldCheck, page: 'admins' },
+      { to: '/admin/settings/audit', label: 'Audit log', icon: ScrollText, page: 'audit' },
     ],
   },
 ]

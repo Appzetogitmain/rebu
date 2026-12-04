@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { ah, parse, paging, paged } from '../../core/http.js'
 import { badRequest, notFound } from '../../core/errors.js'
-import { requireAdmin } from '../../core/auth.js'
+import { allow, allowRead, requireAdmin } from '../../core/auth.js'
 import { Admin } from '../admins/admin.model.js'
 import { audit } from '../audit/audit.model.js'
 import { User } from '../users/user.model.js'
@@ -13,7 +13,9 @@ import { applyStatus, optModel, rx, sorting, statusBody, statusText, withId, who
 import { notify } from '../notifications/notifications.js'
 
 export const usersAdmin = Router()
-usersAdmin.use(requireAdmin(Admin, 'users'))
+usersAdmin.use(requireAdmin(Admin))
+usersAdmin.get('/', allowRead(['vip'], ['users']))
+usersAdmin.use(allow('users'))
 
 const LIST_FIELDS = { phone: 1, email: 1, name: 1, gender: 1, dob: 1, city: 1, photos: 1, coins: 1, coinsBought: 1, spent: 1, vip: 1, verified: 1, verification: 1, status: 1, statusReason: 1, suspendedUntil: 1, device: 1, lastActive: 1, createdAt: 1, 'host.approved': 1 }
 

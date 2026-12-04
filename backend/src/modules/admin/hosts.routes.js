@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { ah, parse, paging, paged } from '../../core/http.js'
 import { badRequest, notFound } from '../../core/errors.js'
-import { requireAdmin } from '../../core/auth.js'
+import { allow, allowRead, requireAdmin } from '../../core/auth.js'
 import { toUser } from '../../core/realtime.js'
 import { Admin } from '../admins/admin.model.js'
 import { audit } from '../audit/audit.model.js'
@@ -15,7 +15,11 @@ import { Report } from '../reports/reports.models.js'
 import { applyStatus, balancesFor, oid, optModel, round2, rx, sorting, statusBody, statusText, withId, whoMap } from './admin.util.js'
 
 export const hostsAdmin = Router()
-hostsAdmin.use(requireAdmin(Admin, 'hosts'))
+hostsAdmin.use(requireAdmin(Admin))
+hostsAdmin.get('/', allowRead(['host_targets', 'agencies', 'dashboard'], ['hosts']))
+hostsAdmin.get('/stats', allowRead(['host_levels'], ['hosts']))
+hostsAdmin.get('/:id', allowRead(['host_targets'], ['hosts']))
+hostsAdmin.use(allow('hosts'))
 
 const age = dob => (dob ? Math.floor((Date.now() - new Date(dob)) / (365.25 * 24 * 3600 * 1000)) : null)
 

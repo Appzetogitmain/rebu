@@ -107,7 +107,8 @@ for (const [who, api, path, want] of [
   ['support', sp, '/api/admin/support', 200],
   ['support', sp, '/api/admin/calls', 200],
   ['support', sp, '/api/admin/finance/disputes', 403],
-  ['support', sp, '/api/admin/agencies', 403],
+  ['support', sp, '/api/admin/agencies', 200], // read-only: the hosts page lists agencies
+  ['support', sp, '/api/admin/content/banners', 403],
   ['any admin', sp, '/api/admin/config', 200],
 ]) {
   const r = await api.get(path)
@@ -319,8 +320,11 @@ const email = `temp${TAG}@rebu.app`
 r = await sup.post('/api/admin/admins', { name: 'Temp Admin', email, role: 'support' })
 check('invite returns temp password once', r.status === 201 && r.data.tempPassword?.length >= 10 && !r.data.admin.passwordHash, r.data)
 const tmpId = r.data.admin.id
-const tmp = await login(email, r.data.tempPassword)
-check('invited admin can sign in (support → /support 200)', (await tmp.get('/api/admin/support')).status === 200)
+let tmp = await login(email, r.data.tempPassword)
+check('invited admin is asked to change password first (→ 403)', (await tmp.get('/api/admin/support')).status === 403)
+await tmp.post('/api/admin/me/password', { current: r.data.tempPassword, next: `Temp-${TAG}-pw` })
+tmp = await login(email, `Temp-${TAG}-pw`)
+check('…then can use their pages (support → /support 200)', (await tmp.get('/api/admin/support')).status === 200)
 check('duplicate invite → 409', (await sup.post('/api/admin/admins', { name: 'Dup', email, role: 'support' })).status === 409)
 check('change role → super_admin', (await sup.patch(`/api/admin/admins/${tmpId}`, { role: 'super_admin' })).data?.admin?.role === 'super_admin')
 check('new super can reach /admins', (await tmp.get('/api/admin/admins')).status === 200)
@@ -337,6 +341,104 @@ check('at least one active super_admin remains', (await Admin.countDocuments({ r
 r = await sup.get('/api/admin/audit?admin=Om%20Parteki&days=1')
 check('audit filter by admin + date', r.status === 200 && r.data.items.length > 0 && r.data.items.every(x => x.admin === 'Om Parteki'), r.data.items?.slice(0, 2))
 check('every audit row today has an action', !(await AuditLog.exists({ createdAt: { $gte: new Date(Date.now() - 3600000) }, action: { $in: [null, ''] } })))
+
+// ── 9b. Sub-admins & custom roles ────────────────────────────────────────
+section('Sub-admins & roles')
+r = await sup.get('/api/admin/admins/roles')
+check('roles list: super admin + 3 starter roles', r.status === 200 && r.data.items[0].key === 'super_admin' && ['moderator', 'finance', 'support'].every(k => r.data.items.some(x => x.key === k)), r.data)
+check('"Sub-admins & roles" page can’t be given to a role', r.data.assignable && !r.data.assignable.includes('admins') && r.data.assignable.includes('gifts'), r.data.assignable)
+check('role with the admins page → 400', (await sup.post('/api/admin/admins/roles', { name: `Boss ${TAG}`, pages: ['admins'] })).status === 400)
+check('role with no pages → 400', (await sup.post('/api/admin/admins/roles', { name: `Empty ${TAG}`, pages: [] })).status === 400)
+check('role named Super admin → 409', (await sup.post('/api/admin/admins/roles', { name: 'Super Admin', pages: ['gifts'] })).status === 409)
+check('moderator can’t list roles → 403', (await mod.get('/api/admin/admins/roles')).status === 403)
+check('moderator can’t create roles → 403', (await mod.post('/api/admin/admins/roles', { name: `Sneaky ${TAG}`, pages: ['gifts'] })).status === 403)
+
+r = await sup.post('/api/admin/admins/roles', { name: `Gift manager ${TAG}`, description: 'Gifts only', pages: ['gifts'] })
+check('create role "Gift manager" (gifts only)', r.status === 201 && r.data.role.pages.join() === 'gifts', r.data)
+const giftRole = r.data.role
+check('duplicate role name → 409', (await sup.post('/api/admin/admins/roles', { name: `gift MANAGER ${TAG}`, pages: ['gifts'] })).status === 409)
+
+const subEmail = `gifts${TAG}@rebu.app`
+r = await sup.post('/api/admin/admins', { name: 'Gift Person', email: subEmail, role: giftRole.key })
+check('add sub-admin with the new role → temp password', r.status === 201 && r.data.tempPassword && r.data.admin.mustChangePassword === true && r.data.admin.roleName === giftRole.name, r.data)
+check('unknown role → 400', (await sup.post('/api/admin/admins', { name: 'Nobody', email: `x${TAG}@rebu.app`, role: 'no_such_role' })).status === 400)
+const subId = r.data.admin.id
+const temp1 = r.data.tempPassword
+let gift = await login(subEmail, temp1)
+check('before choosing a password: /me works', (await gift.get('/api/admin/me')).status === 200)
+check('before choosing a password: config readable', (await gift.get('/api/admin/config')).status === 200)
+check('before choosing a password: Gifts blocked → 403', (await gift.get('/api/admin/finance/gifts')).status === 403)
+check('wrong current password → 400', (await gift.post('/api/admin/me/password', { current: 'nope', next: 'NewPass123' })).status === 400)
+check('too-short new password → 400', (await gift.post('/api/admin/me/password', { current: temp1, next: 'short' })).status === 400)
+r = await gift.post('/api/admin/me/password', { current: temp1, next: `Gifts-${TAG}-ok` })
+check('choose own password', r.status === 200 && r.data.admin.mustChangePassword === false, r.data)
+check('temporary password no longer signs in', (await call('POST', '/api/auth/admin/login', { body: { email: subEmail, password: temp1 } })).status === 400)
+gift = await login(subEmail, `Gifts-${TAG}-ok`)
+const meGift = (await gift.get('/api/admin/me')).data.admin
+check('/me lists only the role’s pages', JSON.stringify(meGift.pages) === '["gifts"]' && meGift.roleName === giftRole.name, meGift)
+
+const gifts0 = (await sup.get('/api/admin/config')).data.config.gifts
+for (const [path, want] of [
+  ['/api/admin/finance/gifts', 200],
+  ['/api/admin/badges', 200],
+  ['/api/admin/dashboard', 403],
+  ['/api/admin/users', 403],
+  ['/api/admin/hosts', 403],
+  ['/api/admin/finance/withdrawals', 403],
+  ['/api/admin/finance/revenue', 403],
+  ['/api/admin/content/banners', 403],
+  ['/api/admin/admins', 403],
+  ['/api/admin/audit', 403],
+]) {
+  const x = await gift.get(path)
+  check(`gift manager GET ${path.replace('/api/admin', '')} → ${want}`, x.status === want, x.status)
+}
+check('gift manager saves gifts → 200', (await gift.put('/api/admin/config/gifts', { value: gifts0 })).status === 200)
+check('gift manager saves coin packs → 403', (await gift.put('/api/admin/config/coinPacks', { value: [] })).status === 403)
+check('gift manager saves app settings → 403', (await gift.put('/api/admin/config/settings', {})).status === 403)
+const badge0 = (await gift.get('/api/admin/badges')).data
+check('badges: only counts for the role’s pages', badge0.openReports === null && badge0.withdrawalsRequested === null, badge0)
+
+r = await sup.patch(`/api/admin/admins/roles/${giftRole.id}`, { name: giftRole.name, description: 'Gifts and withdrawals', pages: ['gifts', 'withdrawals'] })
+check('edit role: add Withdrawals', r.status === 200 && r.data.role.pages.includes('withdrawals'), r.data)
+check('…applies straight away (withdrawals → 200)', (await gift.get('/api/admin/finance/withdrawals')).status === 200)
+check('…badge count appears', typeof (await gift.get('/api/admin/badges')).data.withdrawalsRequested === 'number')
+check('…transactions still blocked → 403', (await gift.get('/api/admin/finance/transactions')).status === 403)
+check('audit log records the role change', !!(await AuditLog.exists({ action: new RegExp(`^Updated role ${giftRole.name}: added Withdrawals`) })))
+
+check('delete a role in use → 409', (await sup.del(`/api/admin/admins/roles/${giftRole.id}`)).status === 409)
+r = await sup.post(`/api/admin/admins/${subId}/reset-password`)
+check('reset password → new temp password', r.status === 200 && r.data.tempPassword && r.data.admin.mustChangePassword === true, r.data)
+check('old password stops working', (await call('POST', '/api/auth/admin/login', { body: { email: subEmail, password: `Gifts-${TAG}-ok` } })).status === 400)
+gift = await login(subEmail, r.data.tempPassword)
+check('after a reset: blocked until a new password is chosen', (await gift.get('/api/admin/finance/gifts')).status === 403)
+
+// Read-only access: the VIP page reads the user list but can't change users.
+r = await sup.post('/api/admin/admins/roles', { name: `VIP desk ${TAG}`, pages: ['vip'] })
+const vipRole = r.data.role
+check('move sub-admin to the VIP role', (await sup.patch(`/api/admin/admins/${subId}`, { role: vipRole.key })).status === 200)
+check('now the gift role isn’t used: delete it', (await sup.del(`/api/admin/admins/roles/${giftRole.id}`)).status === 200)
+const r2 = await sup.post(`/api/admin/admins/${subId}/reset-password`)
+const vip = await login(subEmail, r2.data.tempPassword)
+await vip.post('/api/admin/me/password', { current: r2.data.tempPassword, next: `Vip-${TAG}-ok` })
+check('VIP role reads the user list → 200', (await vip.get('/api/admin/users?limit=1')).status === 200)
+check('…but can’t open a user → 403', (await vip.get(`/api/admin/users/${u1._id}`)).status === 403)
+check('…or change users → 403', (await vip.post('/api/admin/users/bulk-status', { ids: [String(u1._id)], status: 'suspended' })).status === 403)
+check('…or reach gifts any more → 403', (await vip.get('/api/admin/finance/gifts')).status === 403)
+
+// The audit page needs the admin list for its filter, but only names.
+r = await sup.post('/api/admin/admins/roles', { name: `Auditor ${TAG}`, pages: ['audit'] })
+const audRole = r.data.role
+await sup.patch(`/api/admin/admins/${subId}`, { role: audRole.key })
+const al = await vip.get('/api/admin/admins')
+check('auditor reads admin names only (no emails)', al.status === 200 && al.data.items.length > 0 && !al.data.items.some(x => x.email) && !al.data.roles, al.data)
+check('auditor can’t add admins → 403', (await vip.post('/api/admin/admins', { name: 'X', email: `y${TAG}@rebu.app`, role: 'support' })).status === 403)
+check('auditor can’t reset passwords → 403', (await vip.post(`/api/admin/admins/${supId}/reset-password`)).status === 403)
+check('auditor can read the audit log → 200', (await vip.get('/api/admin/audit')).status === 200)
+
+check('remove the test sub-admin', (await sup.del(`/api/admin/admins/${subId}`)).status === 200)
+for (const role of [vipRole, audRole]) await sup.del(`/api/admin/admins/roles/${role.id}`)
+check('test roles cleaned up', !(await sup.get('/api/admin/admins/roles')).data.items.some(x => x.name.endsWith(TAG)))
 
 // Hosting is women-only: an application from a man can't be approved.
 const { HostApplication } = await import('../src/modules/hosts/hosts.models.js')

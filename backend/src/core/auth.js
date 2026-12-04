@@ -52,8 +52,12 @@ export function requireHost(req, res, next) {
   next()
 }
 
-/** Admin auth + role check against the same sections as the admin panel. */
-export function requireAdmin(Admin, section) {
+/**
+ * Admin auth + page check. With pages, the admin's role must open at least one
+ * of them (admin panel page keys, see modules/admins/permissions.js). With no
+ * pages, any signed-in admin passes; add allow() later in the router.
+ */
+export function requireAdmin(Admin, ...pages) {
   return async (req, res, next) => {
     try {
       const token = bearer(req)
@@ -61,11 +65,37 @@ export function requireAdmin(Admin, section) {
       const { sub } = verifyToken(token, 'admin')
       const admin = await Admin.findById(sub)
       if (!admin || admin.status !== 'active') throw unauthorized()
-      if (section && !admin.can(section)) throw forbidden()
+      // A temporary password (new account or reset) only opens these until it's changed.
+      if (admin.mustChangePassword && !/^\/api\/admin\/(me|me\/password)\/?$/.test(req.originalUrl.split('?')[0]) && !(req.method === 'GET' && /^\/api\/admin\/config\/?(\?|$)/.test(req.originalUrl))) {
+        throw forbidden('Choose a new password before you continue.')
+      }
+      await Admin.freshRoles?.()
+      if (pages.length && !admin.can(...pages)) throw forbidden()
       req.admin = admin
       next()
     } catch (e) {
       next(e)
     }
   }
+}
+
+/**
+ * After requireAdmin: the role must open at least one of these pages, unless an
+ * earlier allowRead() already let this request through.
+ */
+export const allow =
+  (...pages) =>
+  (req, res, next) =>
+    next(req.pageOk || req.admin?.can(...pages) ? undefined : forbidden())
+
+/**
+ * For a GET that other pages also need: passes (and marks the request, so a later
+ * allow() doesn't block it) when the role opens one of `read` or `write`.
+ * Anything else falls through to the router's allow().
+ */
+export const allowRead = (read, write) => (req, res, next) => {
+  if (req.method !== 'GET') return next()
+  if (!req.admin?.can(...read, ...write)) return next(forbidden())
+  req.pageOk = true
+  next()
 }

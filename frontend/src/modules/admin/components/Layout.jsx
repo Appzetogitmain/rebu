@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { LogOut, Menu, Moon, Search, Sun } from 'lucide-react'
-import { NAV, ROLES, canAccess } from '../routes/nav'
+import { KeyRound, LogOut, Menu, Moon, Search, Sun } from 'lucide-react'
+import { NAV, canAccess, roleLabel } from '../routes/nav'
 import { useStore } from '../hooks/useStore'
 import { api } from '../api/client'
 import { useTheme } from '../hooks/useTheme'
 import { Avatar, Button } from './ui'
+import { ChangePasswordModal } from './ChangePassword'
 
 const isId = s => /^[a-f\d]{24}$/i.test(s)
 
@@ -37,9 +38,9 @@ function GlobalSearch() {
       const opts = { signal: ctrl.signal }
       const safe = p => p.catch(() => null)
       const [users, hosts, call] = await Promise.all([
-        canAccess(me.role, 'users') ? safe(api.get('/admin/users', { q: term, limit: 5 }, opts)) : null,
-        canAccess(me.role, 'hosts') ? safe(api.get('/admin/hosts', { q: term, limit: 5 }, opts)) : null,
-        canAccess(me.role, 'calls') && isId(term) ? safe(api.get(`/admin/calls/${term}`, null, opts)) : null,
+        canAccess(me, 'users') ? safe(api.get('/admin/users', { q: term, limit: 5 }, opts)) : null,
+        canAccess(me, 'hosts') ? safe(api.get('/admin/hosts', { q: term, limit: 5 }, opts)) : null,
+        canAccess(me, 'calls') && isId(term) ? safe(api.get(`/admin/calls/${term}`, null, opts)) : null,
       ])
       if (ctrl.signal.aborted) return
       const out = []
@@ -55,7 +56,7 @@ function GlobalSearch() {
       clearTimeout(t)
       ctrl.abort()
     }
-  }, [term, me.role])
+  }, [term, me])
 
   const results = useMemo(() => (term.length >= 2 && found.term === term ? found.items : []), [term, found])
   const searching = term.length >= 2 && found.term !== term
@@ -124,10 +125,11 @@ export default function Layout() {
   const { theme, setTheme } = useTheme()
   const [navOpen, setNavOpen] = useState(false)
   const [menu, setMenu] = useState(false)
+  const [changingPassword, setChangingPassword] = useState(false)
 
   const groups = NAV.map(g => ({
     ...g,
-    items: g.items.filter(i => canAccess(me.role, i.section)),
+    items: g.items.filter(i => canAccess(me, i.page)),
   })).filter(g => g.items.length)
 
   return (
@@ -163,7 +165,7 @@ export default function Layout() {
       <div className="a-main">
         <header className="a-topbar">
           <Button className="a-menu-btn" variant="ghost" iconOnly icon={Menu} onClick={() => setNavOpen(true)} aria-label="Open menu" />
-          <GlobalSearch />
+          {canAccess(me, 'users', 'hosts', 'calls') ? <GlobalSearch /> : <span style={{ flex: 1 }} />}
           <span className="a-spacer" />
           <Button
             variant="ghost"
@@ -186,7 +188,7 @@ export default function Layout() {
                   {me.name}
                 </span>
                 <span className="a-small a-muted" style={{ fontWeight: 600 }}>
-                  {ROLES[me.role]?.label}
+                  {roleLabel(me)}
                 </span>
               </span>
             </button>
@@ -195,6 +197,9 @@ export default function Layout() {
                 <div className="a-small a-muted" style={{ padding: '6px 10px' }}>
                   {me.email}
                 </div>
+                <Button variant="ghost" block icon={KeyRound} style={{ justifyContent: 'flex-start' }} onMouseDown={() => setChangingPassword(true)}>
+                  Change password
+                </Button>
                 <Button variant="ghost" block icon={LogOut} style={{ justifyContent: 'flex-start' }} onMouseDown={logout}>
                   Sign out
                 </Button>
@@ -206,6 +211,7 @@ export default function Layout() {
           <Outlet />
         </main>
       </div>
+      <ChangePasswordModal open={changingPassword} onClose={() => setChangingPassword(false)} />
     </div>
   )
 }
