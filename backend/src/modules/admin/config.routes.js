@@ -192,8 +192,10 @@ const settings = z
         length: z.number().int().min(4).max(8),
         expirySecs: z.number().int().min(30).max(3600),
         resendSecs: z.number().int().min(10).max(600),
-        // App-store reviewer login: this number always accepts this code (no SMS).
-        testNumber: z.union([z.literal(''), z.string().regex(/^[6-9]\d{9}$/, 'A 10-digit mobile number')]).optional(),
+        // Reviewer / test logins: these numbers (one, or up to 10 separated by commas) always accept testOtp (no SMS).
+        testNumber: z
+          .union([z.literal(''), z.string().trim().regex(/^[6-9]\d{9}(\s*,\s*[6-9]\d{9}){0,9}$/, '10-digit mobile numbers, separated by commas (up to 10)')])
+          .optional(),
         testOtp: z.union([z.literal(''), z.string().regex(/^\d{4,8}$/, '4–8 digits')]).optional(),
         // Test mode: new numbers sign up with this code instead of an SMS. Empty = off.
         fixedCode: z.union([z.literal(''), z.string().regex(/^\d{4,8}$/, '4–8 digits')]).optional(),

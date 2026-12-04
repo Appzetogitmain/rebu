@@ -95,8 +95,9 @@ authRoutes.post(
   ah(async (req, res) => {
     const { phone } = parse(z.object({ phone: phoneSchema }), req.body)
     const { otp } = getConfig().settings
-    // Fixed codes, no SMS: the dev demo number, and the app-store reviewer number set in the admin panel.
-    let fixed = phone === env.demoPhone && env.demoOtp ? env.demoOtp : otp.testNumber && phone === otp.testNumber && otp.testOtp ? otp.testOtp : null
+    // Fixed codes, no SMS: the dev demo number, and the test numbers set in the admin panel (comma-separated).
+    const testNumbers = String(otp.testNumber || '').split(',').map(s => s.trim()).filter(Boolean)
+    let fixed = phone === env.demoPhone && env.demoOtp ? env.demoOtp : otp.testOtp && testNumbers.includes(phone) ? otp.testOtp : null
     // Test mode: while an admin has set a default code, new numbers sign up with it, and so do the accounts made that way.
     // Accounts that already existed keep getting real SMS codes.
     if (!fixed && otp.fixedCode) {

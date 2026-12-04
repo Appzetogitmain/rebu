@@ -254,18 +254,17 @@ function LoginTab({ d, set }) {
           </Field>
         </div>
       </Card>
-      <Card title="Test login" subtitle="For app store reviewers and QA. This number always accepts the test OTP without sending an SMS.">
+      <Card title="Test login" subtitle="For app store reviewers, QA and client testing. These numbers always accept the test OTP without sending an SMS.">
         <div className="a-stack">
-          {d.otp.testNumber ? <Warn>Anyone with this number and OTP can sign in. Clear it once review is done.</Warn> : null}
+          {d.otp.testNumber ? <Warn>Anyone with one of these numbers and the OTP can sign in. Clear them once testing is done.</Warn> : null}
           <div className="a-grid c2">
-            <Field label="Test phone number" hint="10-digit mobile, no +91. Leave empty to turn off" error={testNumberError(d.otp)}>
+            <Field label="Test phone numbers" hint="10-digit mobiles, no +91. Up to 10, separated by commas. Leave empty to turn off" error={testNumberError(d.otp)}>
               <Input
                 className="a-mono"
-                inputMode="numeric"
-                maxLength={10}
+                maxLength={130}
                 value={d.otp.testNumber || ''}
-                onChange={e => otp({ testNumber: e.target.value.replace(/\D/g, '') })}
-                placeholder="9876543210"
+                onChange={e => otp({ testNumber: e.target.value.replace(/[^\d, ]/g, '') })}
+                placeholder="9876543210, 9876543211"
               />
             </Field>
             <Field label="Test OTP" hint="4–8 digits" error={testOtpError(d.otp)}>
@@ -301,11 +300,12 @@ function LoginTab({ d, set }) {
 
 const fixedCodeError = o => (o.fixedCode && !/^\d{4,8}$/.test(o.fixedCode) ? '4–8 digits' : null)
 
-// Mirrors the server: '' or a 10-digit Indian mobile (6–9 first), and '' or 4–8 digits.
-const testNumberError = o => (o.testNumber && !/^[6-9]\d{9}$/.test(o.testNumber) ? '10 digits, starting 6–9' : null)
+// Mirrors the server: '' or up to 10 comma-separated 10-digit Indian mobiles (6–9 first), and '' or 4–8 digits.
+const testNumberError = o =>
+  o.testNumber && !/^[6-9]\d{9}(\s*,\s*[6-9]\d{9}){0,9}$/.test(o.testNumber.trim()) ? '10 digits each, starting 6–9, separated by commas' : null
 const testOtpError = o => {
   if (o.testOtp && !/^\d{4,8}$/.test(o.testOtp)) return '4–8 digits'
-  if (o.testNumber && !o.testOtp) return 'Set an OTP for the test number'
+  if (o.testNumber && !o.testOtp) return 'Set an OTP for the test numbers'
   return null
 }
 
