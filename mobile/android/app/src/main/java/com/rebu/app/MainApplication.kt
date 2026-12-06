@@ -17,6 +17,7 @@ class MainApplication : Application(), ReactApplication {
           // Blocks screenshots/recording on private screens.
           add(SecureScreenPackage())
           add(HapticsPackage())
+          add(EffectsPackage())
         },
     )
   }

@@ -28,6 +28,7 @@ import {
   MicOff,
   Send,
   Share2,
+  Sparkles,
   SwitchCamera,
   Trash2,
   UserPlus,
@@ -47,6 +48,8 @@ import { RtcSurfaceView, RtcTextureView } from 'react-native-agora';
 import { get, post } from '../../api/client';
 import { useSocketEvent } from '../../api/socket';
 import { useAgoraChannel } from '../../media/agora';
+import { useLiveEffects } from '../../media/effects';
+import EffectsPanel from '../../components/EffectsPanel';
 import { hapticLight } from '../../utils/haptics';
 
 const MAX_GUESTS = 2;
@@ -89,6 +92,8 @@ export default function MyLiveScreen({ navigation, route }) {
   const done = useRef(false);
 
   const rtc = useAgoraChannel(agora, { video: true });
+  const fx = useLiveEffects(rtc);
+  const [effectsOpen, setEffectsOpen] = useState(false);
 
   const say = entry =>
     setChat(c => [
@@ -442,6 +447,13 @@ export default function MyLiveScreen({ navigation, route }) {
                   disabled: !allowGuests,
                 },
                 {
+                  key: 'effects',
+                  label: 'Effects',
+                  icon: Sparkles,
+                  dot: fx.active,
+                  onPress: () => setEffectsOpen(true),
+                },
+                {
                   key: 'flip',
                   label: 'Flip',
                   icon: SwitchCamera,
@@ -474,6 +486,7 @@ export default function MyLiveScreen({ navigation, route }) {
                   >
                     <View>
                       <t.icon size={25} color={colors.white} />
+                      {t.dot && !t.badge ? <View style={styles.dot} /> : null}
                       {t.badge ? (
                         <View style={styles.badge}>
                           <Txt style={styles.badgeText}>{t.badge}</Txt>
@@ -487,6 +500,12 @@ export default function MyLiveScreen({ navigation, route }) {
           </>
         )}
       </KeyboardAvoidingView>
+
+      <EffectsPanel
+        visible={effectsOpen}
+        onClose={() => setEffectsOpen(false)}
+        fx={fx}
+      />
 
       {/* Join requests */}
       <Sheet
@@ -757,6 +776,17 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  dot: {
+    position: 'absolute',
+    top: -2,
+    right: -4,
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: colors.primary,
+    borderWidth: 1.5,
+    borderColor: colors.white,
   },
   badgeText: { fontFamily: fonts.bold, fontSize: 10.5, color: colors.white },
   inputRow: {

@@ -145,6 +145,8 @@ export function useAgoraChannel(
     remoteUids,
     error,
     live: !!key,
+    // The shared engine, for live camera effects (media/effects.js).
+    engine: () => eng.current,
     setMuted: m => eng.current?.muteLocalAudioStream(m),
     setCameraOn: on => {
       if (!video) return;
