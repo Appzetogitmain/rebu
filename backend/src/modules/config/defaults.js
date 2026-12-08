@@ -238,7 +238,7 @@ export const DEFAULT_CONFIG = {
       hostApplications: true,
       agencies: true,
     },
-    hostApply: { minAge: 18, womenOnly: true, liveWomenOnly: true, autoApprove: false, requireSelfie: true, requireId: true, idTypes: ['Aadhaar', 'PAN', 'Passport', 'Driving licence'] },
+    hostApply: { minAge: 18, womenOnly: true, liveWomenOnly: true, autoApprove: false, requireSelfie: true, requireId: true, idTypes: ['Aadhaar', 'PAN', 'Passport', 'Driving licence'], whatsapp: '' }, // whatsapp: host recruitment number shown on 'Become a host'
     moderation: {
       autoFlagKeywords: ['whatsapp', 'paytm me', 'nude', 'number do', 'telegram'],
       blockContactSharing: true,

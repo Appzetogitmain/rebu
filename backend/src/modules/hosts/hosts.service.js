@@ -6,7 +6,7 @@ import { getConfig } from '../config/config.service.js'
 import { levelForGifts, recordEarning, withTxn } from '../wallet/economy.service.js'
 import { toUser } from '../../core/realtime.js'
 import { notify } from '../notifications/notifications.js'
-import { conflict, notFound } from '../../core/errors.js'
+import { badRequest, conflict, notFound } from '../../core/errors.js'
 
 const DAY = 864e5
 // India-only app: "today" means the IST calendar day, whatever the server TZ.
@@ -107,6 +107,91 @@ export async function approveApplication(app, reviewerName) {
   })
   toUser(out.user, 'host:application', { status: 'approved', reasons: [] })
   notify(out.user, { kind: 'host', title: 'You’re a REBU host! 🎉', body: 'Your application was approved. Go online to start earning.', deeplink: 'rebu://host', push: 'always' })
+  return out
+}
+
+/**
+ * WhatsApp route: the team shared the registration form over WhatsApp,
+ * checked the details and ID, and registers her here. Creates the account if
+ * this number has none, makes her a level-1 host (same rules and welcome bonus
+ * as an approved in-app application) and keeps an approved application record
+ * with source 'whatsapp'. ID images stay on WhatsApp; only type + last 4 are kept.
+ */
+export async function registerHost(d, reviewerName) {
+  const { economy, settings } = getConfig()
+  const rules = settings.hostApply || {}
+  if (rules.womenOnly !== false && d.gender !== 'Female') throw badRequest('Only women can be hosts (App settings → Hosts → Women only).')
+  if (ageOn(d.dob) < (rules.minAge || 18)) throw badRequest(`Hosts must be at least ${rules.minAge || 18}.`)
+  const out = await withTxn(async s => {
+    let user = await User.findOne({ phone: d.phone }).session(s)
+    if (user?.host?.approved) throw conflict('This number is already a host.', 'already_host')
+    if (user && (await HostApplication.exists({ user: user._id, status: 'pending' }).session(s))) {
+      throw conflict('She has an in-app application waiting. Review it in Host applications instead.', 'pending_application')
+    }
+    let agency = null
+    if (d.agencyId) {
+      agency = await Agency.findOne({ _id: d.agencyId, status: 'active' }).session(s)
+      if (!agency) throw badRequest('That agency isn’t active.')
+    }
+    if (!user) {
+      ;[user] = await User.create([{ phone: d.phone, name: d.name, gender: d.gender, dob: d.dob, city: d.city, photos: d.photos, profileDone: true }], { session: s })
+    } else {
+      // Fill in what her account doesn't have yet; never overwrite her own profile.
+      if (!user.name) user.name = d.name
+      if (!user.gender) user.gender = d.gender
+      if (!user.dob) user.dob = d.dob
+      if (!user.city) user.city = d.city
+      if (!user.photos?.length) user.photos = d.photos
+      user.profileDone = true
+    }
+    const [a] = await HostApplication.create(
+      [
+        {
+          user: user._id,
+          name: d.name,
+          gender: d.gender,
+          dob: d.dob,
+          languages: d.languages,
+          bio: d.bio,
+          photos: d.photos,
+          id: { type: d.idType, last4: d.idLast4 },
+          agencyCode: agency?.code,
+          rates: d.rates,
+          source: 'whatsapp',
+          city: d.city,
+          notes: d.notes,
+          idVerifiedBy: reviewerName,
+          status: 'approved',
+          reviewedBy: reviewerName,
+          reviewedAt: new Date(),
+        },
+      ],
+      { session: s },
+    )
+    const cap = levelCap(1)
+    Object.assign(user.host, {
+      approved: true,
+      approvedAt: new Date(),
+      status: 'active',
+      level: 1,
+      levelOverride: null,
+      rates: { video: Math.min(d.rates?.video || 40, cap), voice: Math.min(d.rates?.voice || 20, cap) },
+      online: false,
+      busy: false,
+      displayName: d.name,
+      photos: d.photos,
+      languages: d.languages,
+      bio: d.bio,
+      agencyId: agency?._id || null,
+    })
+    await user.save({ session: s })
+    if (economy.welcomeBonusCoins > 0) {
+      await recordEarning(user._id, { source: 'bonus', coins: economy.welcomeBonusCoins, detail: 'New host welcome bonus' }, s)
+    }
+    return { app: a, user }
+  })
+  toUser(out.user._id, 'host:application', { status: 'approved', reasons: [] })
+  notify(out.user._id, { kind: 'host', title: 'You’re a REBU host! 🎉', body: 'The REBU team has activated your host account. Go online to start earning.', deeplink: 'rebu://host', push: 'always' })
   return out
 }
 

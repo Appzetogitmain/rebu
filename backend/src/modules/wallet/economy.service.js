@@ -5,6 +5,7 @@ import mongoose from 'mongoose'
 import { User } from '../users/user.model.js'
 import { CoinTxn } from './wallet.models.js'
 import { Earning, Withdrawal } from '../earnings/earnings.models.js'
+import { Agency } from '../hosts/hosts.models.js'
 import { getConfig } from '../config/config.service.js'
 import { insufficientCoins, notFound } from '../../core/errors.js'
 
@@ -56,10 +57,15 @@ export async function creditCoins(userId, coins, { type, title, ref, meta } = {}
 }
 
 /**
- * gross → REBU commission → agency share → host net, in ₹.
+ * gross → REBU commission → host share → agency cut → host net, in ₹.
  * Higher host levels get a commission discount (config.hostLevels).
+ * agency: the host's agency { cut, companyPct, status } or null. Each agency
+ * has two commissions: `cut` % of the host's share (taken from the host) and
+ * `companyPct` % of gross that REBU pays from its own commission
+ * (`agencyBonus`, never more than REBU's commission). Suspended agencies get
+ * nothing while suspended.
  */
-export function splitEarning({ source, coins, agencyId, level = 1 }) {
+export function splitEarning({ source, coins, agency = null, level = 1 }) {
   const { economy, hostLevels } = getConfig()
   const discount = hostLevels.find(l => l.level === level)?.commissionDiscount || 0
   const pct = Math.max(0, (economy.commission[source] ?? 0) - (source === 'bonus' ? 0 : discount))
@@ -67,8 +73,10 @@ export function splitEarning({ source, coins, agencyId, level = 1 }) {
   const commission = round2((gross * pct) / 100)
   const share = gross - commission
   // REBU-funded bonuses are the host's alone; agencies share only user-paid earnings.
-  const agency = agencyId && source !== 'bonus' ? round2((share * economy.agencyCut) / 100) : 0
-  return { gross, commission, commissionPct: pct, agency, net: round2(share - agency) }
+  const paysAgency = agency && agency.status !== 'suspended' && source !== 'bonus'
+  const cut = paysAgency ? round2((share * (agency.cut ?? economy.agencyCut)) / 100) : 0
+  const agencyBonus = paysAgency ? Math.min(commission, round2((gross * (agency.companyPct || 0)) / 100)) : 0
+  return { gross, commission, commissionPct: pct, agency: cut, agencyBonus, net: round2(share - cut) }
 }
 
 /** Credit a host for something a user paid for (or a bonus). */
@@ -77,7 +85,8 @@ export async function recordEarning(hostId, { source, coins, from, fromName, min
     const host = await User.findById(hostId, { host: 1 }).session(s)
     if (!host?.host?.approved) throw notFound('Host')
     const level = host.host.levelOverride || host.host.level
-    const split = splitEarning({ source, coins, agencyId: host.host.agencyId, level })
+    const agency = host.host.agencyId ? await Agency.findById(host.host.agencyId, { cut: 1, companyPct: 1, status: 1 }).session(s).lean() : null
+    const split = splitEarning({ source, coins, agency, level })
     const [e] = await Earning.create(
       [{ host: hostId, source, coins, from, fromName, minutes, detail, ref, agencyId: host.host.agencyId, ...split }],
       { session: s },

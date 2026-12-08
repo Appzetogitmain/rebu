@@ -203,7 +203,7 @@ const settings = z
       .strict(),
     features: z.record(z.string(), z.boolean()),
     hostApply: z
-      .object({ minAge: z.number().int().min(18).max(99), womenOnly: z.boolean().default(true), liveWomenOnly: z.boolean().default(true), autoApprove: z.boolean(), requireSelfie: z.boolean(), requireId: z.boolean(), idTypes: z.array(str(40).min(1)).min(1) })
+      .object({ minAge: z.number().int().min(18).max(99), womenOnly: z.boolean().default(true), liveWomenOnly: z.boolean().default(true), autoApprove: z.boolean(), requireSelfie: z.boolean(), requireId: z.boolean(), idTypes: z.array(str(40).min(1)).min(1), whatsapp: z.union([z.literal(''), z.string().trim().regex(/^\+?\d[\d\s-]{8,16}$/, 'A phone number with country code, e.g. +91 98765 43210')]).optional().default('') })
       .strict(),
     moderation: z
       .object({

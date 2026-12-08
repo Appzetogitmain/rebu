@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { BadgeCheck, Download, RotateCcw, ShieldOff, Star } from 'lucide-react'
+import { BadgeCheck, Download, MessageCircle, RotateCcw, ShieldOff, Star } from 'lucide-react'
 import { useStore } from '../../hooks/useStore'
 import { useToast } from '../../hooks/useToast'
 import { serverTable, useApi, usePaging } from '../../hooks/useApi'
 import { api, errorText } from '../../api/client'
 import { Button, Card, Confirm, DataTable, PageHeader, SearchInput, Seg, Select, Status, Who } from '../../components/ui'
+import RegisterHost from './RegisterHost'
 import { CategoryChip } from '../../components/LevelChips'
 import { categoryOf } from '../../utils/levels'
 import { exportCsv, inr, num } from '../../utils/format'
@@ -39,6 +40,7 @@ export default function HostsPage() {
   const [online, setOnline] = useState('any')
   const [agency, setAgency] = useState('any')
   const [confirm, setConfirm] = useState(null) // { ids, clear }
+  const [registering, setRegistering] = useState(false)
 
   const term = useDebounced(q.trim())
 
@@ -138,6 +140,10 @@ export default function HostsPage() {
         title="Hosts"
         subtitle={`${num(counts.total)} hosts · ${num(counts.online)} online now · ${num(counts.suspended)} suspended${counts.banned ? ` · ${num(counts.banned)} banned` : ''}`}
         actions={
+          <>
+          <Button variant="primary" icon={MessageCircle} onClick={() => setRegistering(true)}>
+            Register host
+          </Button>
           <Button
             icon={Download}
             onClick={async () => {
@@ -163,8 +169,20 @@ export default function HostsPage() {
           >
             Export CSV
           </Button>
+          </>
         }
       />
+      {registering ? (
+        <RegisterHost
+          open
+          agencies={agencies}
+          onClose={() => setRegistering(false)}
+          onDone={() => {
+            setRegistering(false)
+            res.reload()
+          }}
+        />
+      ) : null}
       <Card padded={false}>
         <DataTable
           rows={rows}

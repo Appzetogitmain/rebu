@@ -10,7 +10,9 @@ const agencySchema = new Schema(
     phone: String,
     email: String,
     city: String,
-    cut: { type: Number, default: 10, min: 0, max: 30 }, // % of host share (informational; economy.agencyCut is applied)
+    // Two commissions per agency (applied to every user-paid host earning):
+    cut: { type: Number, default: 10, min: 0, max: 50 }, // % of the host's share (after REBU commission), taken from the host
+    companyPct: { type: Number, default: 0, min: 0, max: 30 }, // % of gross that REBU pays the agency out of its own commission
     status: { type: String, enum: ['active', 'suspended'], default: 'active' },
   },
   { timestamps: true },
@@ -32,6 +34,11 @@ const applicationSchema = new Schema(
     id: { type: { type: String }, last4: String, photo: String },
     agencyCode: String,
     rates: { video: Number, voice: Number },
+    // 'app' = in-app form; 'whatsapp' = form shared over WhatsApp, verified and registered by an admin.
+    source: { type: String, enum: ['app', 'whatsapp'], default: 'app' },
+    city: String,
+    notes: String, // admin-only (WhatsApp registrations)
+    idVerifiedBy: String,
     flags: [String],
     status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending', index: true },
     reasons: [String],

@@ -239,9 +239,9 @@ export default function EconomyPage() {
             </div>
           </Card>
 
-          <Card title="Agency" subtitle="Hosts who joined through an agency share part of their earnings">
+          <Card title="Agency" subtitle="Each agency now has its own two commissions: set them on the Agencies page">
             <div className="a-grid c2">
-              {field('agencyCut', { label: 'Agency cut', affix: '%', hint: 'Percent of the host’s share, after REBU commission' })}
+              {field('agencyCut', { label: 'Fallback agency cut', affix: '%', hint: 'Only used if an agency has no cut of its own. Used in the calculator below.' })}
             </div>
           </Card>
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Alert, Linking, StyleSheet, View } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import {
   Gift,
@@ -55,11 +55,28 @@ const HOW = [
   },
 ];
 
+// The team's recruitment WhatsApp (admin: App settings → Hosts). Candidates
+// message it, get the registration form, and the team activates them.
+const recruitNumber = config =>
+  String(config?.settings?.hostApply?.whatsapp || '').replace(/\D/g, '');
+
+const openWhatsApp = (digits, user) => {
+  const name = user?.name ? ` My name is ${user.name}.` : '';
+  const text = encodeURIComponent(
+    `Hi REBU! I want to become a host.${name} Please send me the registration form.`,
+  );
+  Linking.openURL(`https://wa.me/${digits}?text=${text}`).catch(() =>
+    Alert.alert('WhatsApp', `Message us on WhatsApp: +${digits}`),
+  );
+};
+
 export default function BecomeHostScreen({ navigation }) {
   const { hostApp, user, config } = useApp();
   const status = hostApp.status;
   // Existing hosts and earlier applications keep their way in.
   const blocked = status === 'none' && !canApplyToHost(user, config);
+  const wa = recruitNumber(config);
+  const showWhatsApp = wa.length >= 10 && status === 'none' && !blocked;
 
   return (
     <Screen
@@ -91,6 +108,14 @@ export default function BecomeHostScreen({ navigation }) {
               )
             }
           />
+          {showWhatsApp ? (
+            <Button
+              variant="outline"
+              title="Apply on WhatsApp instead"
+              style={styles.wa}
+              onPress={() => openWhatsApp(wa, user)}
+            />
+          ) : null}
         </View>
       }
     >
@@ -161,6 +186,7 @@ export default function BecomeHostScreen({ navigation }) {
 const styles = StyleSheet.create({
   hero: { borderRadius: radius.xl, padding: 22 },
   blocked: { textAlign: 'center', marginBottom: 10 },
+  wa: { marginTop: 10 },
   kicker: {
     fontFamily: fonts.bold,
     fontSize: 11,

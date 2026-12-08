@@ -14,7 +14,8 @@ const earningSchema = new Schema(
     gross: { type: Number, required: true },
     commission: { type: Number, required: true },
     commissionPct: Number,
-    agency: { type: Number, default: 0 },
+    agency: { type: Number, default: 0 }, // agency cut taken from the host's share
+    agencyBonus: { type: Number, default: 0 }, // paid to the agency by REBU out of `commission` (host unaffected)
     agencyId: { type: Schema.Types.ObjectId, ref: 'Agency', default: null },
     net: { type: Number, required: true },
     minutes: Number,

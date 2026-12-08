@@ -437,7 +437,7 @@ financeAdmin.get(
       Withdrawal.aggregate([{ $match: { status: 'paid', paidAt: { $gte: from } } }, { $group: { _id: dayExpr('$paidAt'), amount: { $sum: '$amount' } } }]),
       Earning.aggregate([
         { $match: { createdAt: { $gte: from }, status: { $ne: 'reversed' }, source: { $ne: 'bonus' } } },
-        { $group: { _id: null, gross: { $sum: '$gross' }, commission: { $sum: '$commission' }, agency: { $sum: '$agency' }, net: { $sum: '$net' } } },
+        { $group: { _id: null, gross: { $sum: '$gross' }, commission: { $sum: '$commission' }, agency: { $sum: '$agency' }, agencyBonus: { $sum: { $ifNull: ['$agencyBonus', 0] } }, net: { $sum: '$net' } } },
       ]),
     ])
     const d = new Map(byDay.map(x => [x._id, x]))
@@ -445,7 +445,7 @@ financeAdmin.get(
     const series = dayKeys(days).map(k => ({ day: k, revenue: round2(d.get(k)?.revenue || 0), payments: d.get(k)?.count || 0, coinsSold: d.get(k)?.coins || 0, payouts: round2(pd.get(k) || 0) }))
     const revenue = round2(series.reduce((n, x) => n + x.revenue, 0))
     const p = Object.fromEntries(payouts.map(x => [x._id, { amount: round2(x.amount), count: x.count }]))
-    const t = take[0] || { gross: 0, commission: 0, agency: 0, net: 0 }
+    const t = take[0] || { gross: 0, commission: 0, agency: 0, agencyBonus: 0, net: 0 }
     res.json({
       days,
       revenue,
@@ -456,7 +456,8 @@ financeAdmin.get(
       byMethod: byMethod.map(x => ({ method: x._id, revenue: round2(x.revenue), count: x.count })),
       payouts: { paid: p.paid || { amount: 0, count: 0 }, requested: p.requested || { amount: 0, count: 0 }, processing: p.processing || { amount: 0, count: 0 } },
       // Take rate: REBU commission as a share of what users spent on hosts (₹ gross).
-      earnings: { gross: round2(t.gross), commission: round2(t.commission), agency: round2(t.agency), hostNet: round2(t.net) },
+      // agency = cut from hosts' share; agencyBonus = paid to agencies out of REBU's commission.
+      earnings: { gross: round2(t.gross), commission: round2(t.commission), agency: round2(t.agency), agencyBonus: round2(t.agencyBonus), agencyTotal: round2(t.agency + t.agencyBonus), companyNet: round2(t.commission - t.agencyBonus), hostNet: round2(t.net) },
       takeRate: t.gross ? round2((t.commission / t.gross) * 100) : 0,
       payingUsers: payers.length,
       arppu: payers.length ? round2(revenue / payers.length) : 0,

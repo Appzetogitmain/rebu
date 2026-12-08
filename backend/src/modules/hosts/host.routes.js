@@ -129,7 +129,8 @@ hostRoutes.use(hostTargetRoutes) // /targets, /targets/:id/claim
 
 // ---- Host center --------------------------------------------------------------
 
-const agencyOut = a => a && { id: String(a._id), name: a.name, code: a.code, cut: getConfig().economy.agencyCut }
+// The host sees her own agency's cut (taken from her share); what REBU pays the agency doesn't affect her.
+const agencyOut = a => a && { id: String(a._id), name: a.name, code: a.code, cut: a.cut ?? getConfig().economy.agencyCut }
 
 hostRoutes.get(
   '/me',

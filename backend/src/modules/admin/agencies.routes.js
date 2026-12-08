@@ -23,33 +23,75 @@ const agencyBody = z
     phone: z.string().trim().max(20).optional(),
     email: z.union([z.literal(''), z.string().trim().email()]).optional(),
     city: z.string().trim().max(60).optional(),
-    cut: z.number().min(0).max(30).optional(),
+    cut: z.number().min(0).max(50).optional(),
+    companyPct: z.number().min(0).max(30).optional(),
   })
   .strict()
 
-/** Host count and this month's agency share per agency. */
-async function statsFor(ids) {
-  const month = new Date()
-  month.setDate(1)
-  month.setHours(0, 0, 0, 0)
+// Report periods for the money breakdown.
+const PERIODS = ['month', '30d', 'all']
+function periodStart(period) {
+  if (period === 'all') return new Date(0)
+  if (period === '30d') return new Date(Date.now() - 30 * 864e5)
+  const d = new Date()
+  d.setDate(1)
+  d.setHours(0, 0, 0, 0)
+  return d
+}
+
+// Sums of user-paid earnings (REBU-funded bonuses have no agency or company share).
+const MONEY = {
+  gross: { $sum: '$gross' },
+  net: { $sum: '$net' },
+  agency: { $sum: '$agency' },
+  agencyBonus: { $sum: { $ifNull: ['$agencyBonus', 0] } },
+  commission: { $sum: '$commission' },
+  count: { $sum: 1 },
+}
+const earnMatch = (extra, from) => ({ ...extra, status: { $ne: 'reversed' }, source: { $ne: 'bonus' }, createdAt: { $gte: from } })
+
+/** Where each rupee users paid went: host, agency (from host + from REBU), REBU. */
+export function breakdown(x = {}) {
+  const fromHosts = round2(x.agency || 0)
+  const fromCompany = round2(x.agencyBonus || 0)
+  return {
+    gross: round2(x.gross || 0),
+    hostNet: round2(x.net || 0),
+    agencyFromHosts: fromHosts,
+    agencyFromCompany: fromCompany,
+    agencyTotal: round2(fromHosts + fromCompany),
+    companyCommission: round2(x.commission || 0),
+    companyNet: round2((x.commission || 0) - fromCompany),
+    earnings: x.count || 0,
+  }
+}
+
+/** Host count and the money breakdown for the period, per agency. */
+async function statsFor(ids, period = 'month') {
+  const from = periodStart(period)
   const [hosts, earn] = await Promise.all([
     User.aggregate([{ $match: { 'host.approved': true, 'host.agencyId': { $in: ids } } }, { $group: { _id: '$host.agencyId', n: { $sum: 1 }, online: { $sum: { $cond: ['$host.online', 1, 0] } } } }]),
-    Earning.aggregate([
-      { $match: { agencyId: { $in: ids }, status: { $ne: 'reversed' }, createdAt: { $gte: month } } },
-      { $group: { _id: '$agencyId', agency: { $sum: '$agency' }, net: { $sum: '$net' } } },
-    ]),
+    Earning.aggregate([{ $match: earnMatch({ agencyId: { $in: ids } }, from) }, { $group: { _id: '$agencyId', ...MONEY } }]),
   ])
   const h = new Map(hosts.map(x => [String(x._id), x]))
   const e = new Map(earn.map(x => [String(x._id), x]))
-  return a => ({
-    ...withId(a),
-    created: a.createdAt,
-    hosts: h.get(String(a._id))?.n || 0,
-    hostsOnline: h.get(String(a._id))?.online || 0,
-    monthEarnings: round2(e.get(String(a._id))?.agency || 0),
-    monthHostNet: round2(e.get(String(a._id))?.net || 0),
-  })
+  return a => {
+    const money = breakdown(e.get(String(a._id)))
+    return {
+      ...withId(a),
+      companyPct: a.companyPct || 0,
+      created: a.createdAt,
+      hosts: h.get(String(a._id))?.n || 0,
+      hostsOnline: h.get(String(a._id))?.online || 0,
+      period,
+      money,
+      // Older field names (agency total and host net for the period).
+      monthEarnings: money.agencyTotal,
+      monthHostNet: money.hostNet,
+    }
+  }
 }
+const periodOf = q => (PERIODS.includes(q.period) ? q.period : 'month')
 
 agenciesAdmin.get(
   '/',
@@ -62,9 +104,9 @@ agenciesAdmin.get(
       const r = rx(q.q)
       f.$or = [{ name: r }, { code: r }, { owner: r }, { city: r }]
     }
-    const sort = sorting(q, { name: 'name', code: 'code', created: 'createdAt', cut: 'cut' }, { createdAt: -1 })
+    const sort = sorting(q, { name: 'name', code: 'code', created: 'createdAt', cut: 'cut', companyPct: 'companyPct' }, { createdAt: -1 })
     const [rows, total] = await Promise.all([Agency.find(f).sort(sort).skip(pg.skip).limit(pg.limit).lean(), Agency.countDocuments(f)])
-    const row = await statsFor(rows.map(a => a._id))
+    const row = await statsFor(rows.map(a => a._id), periodOf(q))
     res.json(paged(rows.map(row), total, pg))
   }),
 )
@@ -74,12 +116,27 @@ agenciesAdmin.get(
   ah(async (req, res) => {
     const a = await Agency.findById(req.params.id).lean()
     if (!a) throw notFound('Agency')
-    const row = await statsFor([a._id])
+    const period = periodOf(req.query)
+    const row = await statsFor([a._id], period)
     const hosts = await User.find({ 'host.approved': true, 'host.agencyId': a._id }, { name: 1, photos: 1, host: 1 }).limit(200).lean()
-    const bals = await balancesFor(hosts.map(u => u._id))
+    // Per-host breakdown for the period (earned while in this agency).
+    const [bals, perHost] = await Promise.all([
+      balancesFor(hosts.map(u => u._id)),
+      Earning.aggregate([{ $match: earnMatch({ agencyId: a._id }, periodStart(period)) }, { $group: { _id: '$host', ...MONEY } }]),
+    ])
+    const ph = new Map(perHost.map(x => [String(x._id), x]))
     res.json({
       agency: row(a),
-      hosts: hosts.map(u => ({ id: String(u._id), name: u.host.displayName || u.name, avatar: u.host.photos?.[0] || u.photos?.[0] || null, level: u.host.levelOverride || u.host.level, status: u.host.status, online: u.host.online, lifetime: bals.get(String(u._id))?.lifetime || 0 })),
+      hosts: hosts.map(u => ({
+        id: String(u._id),
+        name: u.host.displayName || u.name,
+        avatar: u.host.photos?.[0] || u.photos?.[0] || null,
+        level: u.host.levelOverride || u.host.level,
+        status: u.host.status,
+        online: u.host.online,
+        lifetime: bals.get(String(u._id))?.lifetime || 0,
+        money: breakdown(ph.get(String(u._id))),
+      })),
     })
   }),
 )

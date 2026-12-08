@@ -93,6 +93,7 @@ export default function ApplicationsPage() {
         ),
     },
     { key: 'agencyCode', label: 'Agency code', render: a => (a.agencyCode ? <span className="a-mono">{a.agencyCode}</span> : <span className="a-faint">—</span>) },
+    { key: 'source', label: 'Came via', render: a => (a.source === 'whatsapp' ? <Badge tone="success">WhatsApp · {a.reviewedBy || 'admin'}</Badge> : <span className="a-small a-muted">App form</span>) },
     tab === 'pending'
       ? { key: 'status', label: 'Status', render: a => <Status value={a.status} /> }
       : {

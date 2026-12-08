@@ -59,7 +59,8 @@ adminRoutes.use('/finance', financeAdmin)
 adminRoutes.use('/config', configAdmin)
 adminRoutes.use('/content', contentAdmin)
 // Banner images etc.: raw image body → { url }
-adminRoutes.post('/uploads', requireAdmin(Admin, 'banners'), ...imageUpload(() => 'admin'))
+// Banners and host photos (WhatsApp registration).
+adminRoutes.post('/uploads', requireAdmin(Admin, 'banners', 'hosts'), ...imageUpload(() => 'admin'))
 adminRoutes.post('/uploads/animation', requireAdmin(Admin, 'gifts'), lottieUpload)
 adminRoutes.use('/admins/roles', rolesAdmin)
 adminRoutes.use('/admins', adminsAdmin)

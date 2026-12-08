@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Building2, Download, IndianRupee, Pencil, Plus, RotateCcw, ShieldOff, Trash2, Users } from 'lucide-react'
 import { useToast } from '../../hooks/useToast'
+import { useStore } from '../../hooks/useStore'
 import { serverTable, useApi, usePaging } from '../../hooks/useApi'
 import { api, errorText } from '../../api/client'
 import {
@@ -31,6 +32,67 @@ const STATUS = [
   { value: 'suspended', label: 'Suspended' },
 ]
 
+const PERIODS = [
+  { value: 'month', label: 'This month' },
+  { value: '30d', label: 'Last 30 days' },
+  { value: 'all', label: 'All time' },
+]
+const periodLabel = p => PERIODS.find(x => x.value === p)?.label || 'This month'
+
+const r2 = n => Math.round(n * 100) / 100
+
+/** Worked example of the split for a ₹100 video call, for the agency form. */
+function SplitExample({ commissionPct, cut, companyPct }) {
+  const gross = 100
+  const commission = r2((gross * commissionPct) / 100)
+  const share = gross - commission
+  const fromHost = r2((share * (cut || 0)) / 100)
+  const fromCompany = Math.min(commission, r2((gross * (companyPct || 0)) / 100))
+  return (
+    <div className="a-small" style={{ background: 'var(--a-surface-2, rgba(127,127,127,.08))', borderRadius: 10, padding: '10px 12px', lineHeight: 1.6 }}>
+      <b>Example: a user pays {inr(gross)} for a video call</b>
+      <div>
+        Company commission {commissionPct}% = {inr(commission)} → the company pays the agency {inr(fromCompany)} and keeps {inr(r2(commission - fromCompany))}
+      </div>
+      <div>
+        Host share {inr(share)} → the agency takes {inr(fromHost)} and the host gets {inr(r2(share - fromHost))}
+      </div>
+      <div>
+        <b>
+          Host {inr(r2(share - fromHost))} · Agency {inr(r2(fromHost + fromCompany))} · Company {inr(r2(commission - fromCompany))}
+        </b>
+      </div>
+    </div>
+  )
+}
+
+/** Host / agency / company split for a period (from the server's `money`). */
+function MoneyRows({ m }) {
+  if (!m) return null
+  return (
+    <dl className="a-dl" style={{ gridTemplateColumns: '1fr auto' }}>
+      <dt>Users paid these hosts</dt>
+      <dd>{inr(m.gross)}</dd>
+      <dt>Host earnings (after all cuts)</dt>
+      <dd>
+        <b className="a-strong">{inr(m.hostNet)}</b>
+      </dd>
+      <dt>Agency commission from hosts’ share</dt>
+      <dd>{inr(m.agencyFromHosts)}</dd>
+      <dt>Agency commission paid by the company</dt>
+      <dd>{inr(m.agencyFromCompany)}</dd>
+      <dt>Agency commission, total</dt>
+      <dd>
+        <b className="a-strong">{inr(m.agencyTotal)}</b>
+      </dd>
+      <dt>Company commission (after paying the agency)</dt>
+      <dd>
+        <b className="a-strong">{inr(m.companyNet)}</b>
+      </dd>
+    </dl>
+  )
+}
+
 const prefixOf = name =>
   (String(name).toUpperCase().replace(/[^A-Z]/g, '') + 'XXXX').slice(0, 4)
 
@@ -54,7 +116,10 @@ function AgencyForm({ open, agency, digits, codes, busy, onClose, onSave }) {
     email: agency?.email || '',
     city: agency?.city || '',
     cut: String(agency?.cut ?? 10),
+    companyPct: String(agency?.companyPct ?? 0),
   }))
+  const { db } = useStore()
+  const commissionPct = db.config.economy?.commission?.video ?? 40
   // New agencies get a code that follows the name until the admin edits it.
   const [autoCode, setAutoCode] = useState(!agency)
   const [touched, setTouched] = useState(false)
@@ -62,6 +127,7 @@ function AgencyForm({ open, agency, digits, codes, busy, onClose, onSave }) {
 
   const code = (autoCode ? (f.name.trim() ? prefixOf(f.name) + digits : '') : f.code).toUpperCase().trim()
   const cut = Number(f.cut)
+  const companyPct = Number(f.companyPct)
   const errors = {
     name: !f.name.trim() ? 'Required' : null,
     code: !code
@@ -75,7 +141,8 @@ function AgencyForm({ open, agency, digits, codes, busy, onClose, onSave }) {
     phone: !f.phone.trim() ? 'Required' : !/^[+\d][\d\s-]{7,}$/.test(f.phone.trim()) ? 'Enter a valid phone number' : null,
     email: f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim()) ? 'Enter a valid email' : null,
     city: !f.city.trim() ? 'Required' : null,
-    cut: f.cut === '' || !Number.isFinite(cut) || cut < 0 || cut > 30 ? 'Between 0 and 30' : null,
+    cut: f.cut === '' || !Number.isFinite(cut) || cut < 0 || cut > 50 ? 'Between 0 and 50' : null,
+    companyPct: f.companyPct === '' || !Number.isFinite(companyPct) || companyPct < 0 || companyPct > 30 ? 'Between 0 and 30' : null,
   }
   const valid = Object.values(errors).every(e => !e)
   const err = k => (touched ? errors[k] : null)
@@ -91,6 +158,7 @@ function AgencyForm({ open, agency, digits, codes, busy, onClose, onSave }) {
       email: f.email.trim(),
       city: f.city.trim(),
       cut: Math.round(cut * 10) / 10,
+      companyPct: Math.round(companyPct * 10) / 10,
     })
   }
 
@@ -141,9 +209,15 @@ function AgencyForm({ open, agency, digits, codes, busy, onClose, onSave }) {
             <Input value={f.city} onChange={e => set('city', e.target.value)} />
           </Field>
         </div>
-        <Field label="Agency cut" error={err('cut') || (f.cut !== '' && errors.cut)} hint="Share of each host’s net earnings paid to the agency (0–30%).">
-          <Input type="number" min="0" max="30" step="0.5" affix="%" value={f.cut} onChange={e => set('cut', e.target.value)} />
-        </Field>
+        <div className="a-grid c2">
+          <Field label="Agency cut from host earnings" error={err('cut') || (f.cut !== '' && errors.cut)} hint="% of each host’s share (after company commission) that goes to the agency. 0–50%.">
+            <Input type="number" min="0" max="50" step="0.5" affix="%" value={f.cut} onChange={e => set('cut', e.target.value)} />
+          </Field>
+          <Field label="Commission paid by the company" error={err('companyPct') || (f.companyPct !== '' && errors.companyPct)} hint="% of what users pay that the company gives the agency from its own commission. The host’s pay doesn’t change. 0–30%.">
+            <Input type="number" min="0" max="30" step="0.5" affix="%" value={f.companyPct} onChange={e => set('companyPct', e.target.value)} />
+          </Field>
+        </div>
+        <SplitExample commissionPct={commissionPct} cut={Number.isFinite(cut) ? cut : 0} companyPct={Number.isFinite(companyPct) ? companyPct : 0} />
       </div>
     </Modal>
   )
@@ -153,6 +227,7 @@ export default function AgenciesPage() {
   const toast = useToast()
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('all')
+  const [period, setPeriod] = useState('month')
   const [form, setForm] = useState(null) // { agency|null, digits }
   const [confirm, setConfirm] = useState(null) // agency
   const [deleting, setDeleting] = useState(null) // agency
@@ -160,22 +235,23 @@ export default function AgenciesPage() {
   const [busy, setBusy] = useState(false)
   const term = useDebounced(q.trim())
 
-  const pg = usePaging({ q: term || undefined, status: status === 'all' ? undefined : status }, 20)
+  const pg = usePaging({ q: term || undefined, status: status === 'all' ? undefined : status, period }, 20)
   const res = useApi('/admin/agencies', pg.query)
   const rows = res.data?.items
 
   // Every agency (there are few) for the header totals and code uniqueness.
-  const allRes = useApi('/admin/agencies', { limit: 100 })
+  const allRes = useApi('/admin/agencies', { limit: 100, period })
   const all = useMemo(() => allRes.data?.items || [], [allRes.data])
-  const hostsTotal = useApi('/admin/hosts', { limit: 1 })
-  const detail = useApi(openId ? `/admin/agencies/${openId}` : null)
+  const detail = useApi(openId ? `/admin/agencies/${openId}` : null, openId ? { period } : undefined)
 
   const totals = useMemo(
     () => ({
       count: allRes.data?.total ?? all.length,
       active: all.filter(a => a.status === 'active').length,
       hosts: all.reduce((n, a) => n + (a.hosts || 0), 0),
-      month: all.reduce((n, a) => n + (a.monthEarnings || 0), 0),
+      agency: all.reduce((n, a) => n + (a.money?.agencyTotal || 0), 0),
+      company: all.reduce((n, a) => n + (a.money?.companyNet || 0), 0),
+      hostNet: all.reduce((n, a) => n + (a.money?.hostNet || 0), 0),
     }),
     [all, allRes.data],
   )
@@ -243,8 +319,11 @@ export default function AgenciesPage() {
     },
     { key: 'city', label: 'City', render: a => a.city || '—' },
     { key: 'hosts', label: 'Hosts', align: 'right', render: a => num(a.hosts) },
-    { key: 'cut', label: 'Cut', align: 'right', serverSort: 'cut', render: a => `${a.cut}%` },
-    { key: 'monthEarnings', label: 'This month', align: 'right', render: a => <b className="a-strong">{inr(a.monthEarnings)}</b> },
+    { key: 'cut', label: 'Cut from host', align: 'right', serverSort: 'cut', render: a => `${a.cut}%` },
+    { key: 'companyPct', label: 'Paid by company', align: 'right', serverSort: 'companyPct', render: a => `${a.companyPct || 0}%` },
+    { key: 'hostNet', label: 'Host earnings', align: 'right', render: a => inr(a.money?.hostNet || 0) },
+    { key: 'agencyTotal', label: 'Agency commission', align: 'right', render: a => <b className="a-strong">{inr(a.money?.agencyTotal || 0)}</b> },
+    { key: 'companyNet', label: 'Company commission', align: 'right', render: a => inr(a.money?.companyNet || 0) },
     { key: 'status', label: 'Status', render: a => <Status value={a.status} /> },
     { key: 'created', label: 'Created', serverSort: 'created', render: a => <span className="a-nowrap">{date(a.created)}</span> },
     {
@@ -270,7 +349,7 @@ export default function AgenciesPage() {
     <>
       <PageHeader
         title="Agencies"
-        subtitle="Talent agencies recruit and manage hosts and take a cut of their earnings."
+        subtitle="Agencies bring in hosts. Each agency has its own commission: a cut of its hosts’ earnings and a commission paid by the company."
         actions={
           <>
             <Button
@@ -285,8 +364,14 @@ export default function AgenciesPage() {
                   { label: 'Email', value: a => a.email },
                   { label: 'City', value: a => a.city },
                   { label: 'Hosts', value: a => a.hosts },
-                  { label: 'Cut (%)', value: a => a.cut },
-                  { label: 'Month earnings (INR)', value: a => a.monthEarnings },
+                  { label: 'Cut from host (%)', value: a => a.cut },
+                  { label: 'Paid by company (%)', value: a => a.companyPct || 0 },
+                  { label: `Users paid (INR, ${periodLabel(period)})`, value: a => a.money?.gross || 0 },
+                  { label: 'Host earnings (INR)', value: a => a.money?.hostNet || 0 },
+                  { label: 'Agency from hosts (INR)', value: a => a.money?.agencyFromHosts || 0 },
+                  { label: 'Agency from company (INR)', value: a => a.money?.agencyFromCompany || 0 },
+                  { label: 'Agency total (INR)', value: a => a.money?.agencyTotal || 0 },
+                  { label: 'Company commission (INR)', value: a => a.money?.companyNet || 0 },
                   { label: 'Status', value: a => a.status },
                   { label: 'Created', value: a => date(a.created) },
                 ])
@@ -301,10 +386,15 @@ export default function AgenciesPage() {
         }
       />
 
-      <div className="a-grid c3" style={{ marginBottom: 20 }}>
-        <Stat label="Agencies" value={num(totals.count)} icon={Building2} sub={`${totals.active} active`} />
-        <Stat label="Hosts in agencies" value={num(totals.hosts)} icon={Users} sub={hostsTotal.data ? `of ${num(hostsTotal.data.total)} hosts` : 'approved hosts'} />
-        <Stat label="Agency share this month" value={inr(totals.month)} icon={IndianRupee} sub="paid to agencies" />
+      <div className="a-row between" style={{ marginBottom: 12 }}>
+        <span className="a-small a-muted">Money figures below are for: <b>{periodLabel(period)}</b> (user-paid earnings; REBU bonuses aren’t shared).</span>
+        <Seg options={PERIODS} value={period} onChange={setPeriod} />
+      </div>
+      <div className="a-grid c4" style={{ marginBottom: 20 }}>
+        <Stat label="Agencies" value={num(totals.count)} icon={Building2} sub={`${totals.active} active · ${num(totals.hosts)} hosts`} />
+        <Stat label="Host earnings" value={inr(totals.hostNet)} icon={Users} sub="hosts in agencies, after cuts" />
+        <Stat label="Agency commission" value={inr(totals.agency)} icon={IndianRupee} sub="from hosts + paid by company" />
+        <Stat label="Company commission" value={inr(totals.company)} icon={IndianRupee} sub="after paying agencies" />
       </div>
 
       <Card padded={false}>
@@ -374,13 +464,19 @@ export default function AgenciesPage() {
               <dd>{open.email || '—'}</dd>
               <dt>City</dt>
               <dd>{open.city || '—'}</dd>
-              <dt>Cut</dt>
-              <dd>{open.cut}%</dd>
-              <dt>This month</dt>
-              <dd>{inr(open.monthEarnings)}</dd>
+              <dt>Cut from host</dt>
+              <dd>{open.cut}% of the host’s share</dd>
+              <dt>Paid by company</dt>
+              <dd>{open.companyPct || 0}% of what users pay</dd>
               <dt>Created</dt>
               <dd>{date(open.created)}</dd>
             </dl>
+            <div className="a-divider" style={{ margin: 0 }} />
+            <div className="a-row between">
+              <b className="a-strong">Money · {periodLabel(period)}</b>
+              <Seg options={PERIODS} value={period} onChange={setPeriod} />
+            </div>
+            <MoneyRows m={open.money} />
             <div className="a-divider" style={{ margin: 0 }} />
             <div className="a-row between">
               <b className="a-strong">Hosts</b>
@@ -393,11 +489,13 @@ export default function AgenciesPage() {
             ) : openHosts.length ? (
               <div className="a-stack" style={{ gap: 12 }}>
                 {openHosts.map(h => (
-                  <div key={h.id} className="a-row between">
-                    <Who src={h.avatar} name={h.name} sub={`${h.id} · Lv ${h.level}`} to={`/admin/hosts/${h.id}`} />
-                    <span className="a-row" style={{ gap: 10 }}>
-                      <b className="a-strong" title="Lifetime earnings">{inr(h.lifetime || 0)}</b>
+                  <div key={h.id} className="a-stack" style={{ gap: 4 }}>
+                    <div className="a-row between">
+                      <Who src={h.avatar} name={h.name} sub={`Lv ${h.level} · lifetime ${inr(h.lifetime || 0)}`} to={`/admin/hosts/${h.id}`} />
                       <Status value={h.status === 'active' ? (h.online ? 'online' : 'offline') : h.status} />
+                    </div>
+                    <span className="a-small a-muted">
+                      {periodLabel(period)}: host {inr(h.money?.hostNet || 0)} · agency {inr(h.money?.agencyTotal || 0)} · company {inr(h.money?.companyNet || 0)}
                     </span>
                   </div>
                 ))}
@@ -424,7 +522,7 @@ export default function AgenciesPage() {
       <Confirm
         open={!!confirm && confirm.status === 'active'}
         title={`Suspend ${confirm?.name}?`}
-        message="New applicants can’t use this agency’s code. Existing hosts stay with the agency, but the agency share is held until it’s reactivated."
+        message="New applicants can’t use this agency’s code. Existing hosts stay with the agency, but while it’s suspended the agency earns no commission: hosts keep their full share and the company pays nothing extra."
         confirmLabel="Suspend agency"
         danger
         reason
@@ -436,7 +534,7 @@ export default function AgenciesPage() {
       <Confirm
         open={!!confirm && confirm.status !== 'active'}
         title={`Activate ${confirm?.name}?`}
-        message="The agency code works again for new applicants and the agency share resumes."
+        message="The agency code works again for new applicants and the agency earns commission again from now on."
         confirmLabel="Activate"
         onClose={() => setConfirm(null)}
         onConfirm={async () => {

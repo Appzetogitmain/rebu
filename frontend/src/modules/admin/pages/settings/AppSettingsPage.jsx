@@ -298,6 +298,7 @@ function LoginTab({ d, set }) {
   )
 }
 
+const waError = v => (v && !/^\+?\d[\d\s-]{8,16}$/.test(v.trim()) ? 'A phone number with country code, e.g. +91 98765 43210' : null)
 const fixedCodeError = o => (o.fixedCode && !/^\d{4,8}$/.test(o.fixedCode) ? '4–8 digits' : null)
 
 // Mirrors the server: '' or up to 10 comma-separated 10-digit Indian mobiles (6–9 first), and '' or 4–8 digits.
@@ -363,6 +364,14 @@ function HostsTab({ d, set }) {
         <Field label="Accepted ID types">
           <ChipEditor values={d.hostApply.idTypes} onChange={idTypes => ha({ idTypes })} placeholder="e.g. Voter ID" />
         </Field>
+        <Field
+          style={{ marginTop: 16 }}
+          label="Host recruitment WhatsApp"
+          hint="The official number from your Instagram ads. “Become a host” in the app shows a button to chat on WhatsApp. After checking her form there, activate her with Hosts → Register host. Leave empty to hide the button."
+          error={waError(d.hostApply.whatsapp)}
+        >
+          <Input className="a-mono" value={d.hostApply.whatsapp || ''} onChange={e => ha({ whatsapp: e.target.value.replace(/[^\d+\s-]/g, '') })} placeholder="+91 98765 43210" maxLength={20} />
+        </Field>
       </Card>
       <Card title="Limits">
         <Setting title="Guests in a live" description="How many viewers a host can bring on screen at once.">
@@ -389,6 +398,7 @@ const hostsError = d => {
   const { minAge, requireId, idTypes } = d.hostApply
   if (!(minAge >= 18)) return 'Minimum age can’t be below 18'
   if (requireId && idTypes.length === 0) return 'Add at least one accepted ID type'
+  if (waError(d.hostApply.whatsapp || '')) return 'Check the host recruitment WhatsApp number'
   const { maxGuestsInLive, maxRoomSeats, ringTimeoutSecs, maxCallsAtOnce } = d.limits
   if (!(maxGuestsInLive >= 0 && maxGuestsInLive <= 8)) return 'Live guests must be 0–8'
   if (!(maxRoomSeats >= 2 && maxRoomSeats <= 16)) return 'Room seats must be 2–16'

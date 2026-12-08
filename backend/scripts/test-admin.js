@@ -451,6 +451,72 @@ check('male application can’t be approved (women only) → 400', r.status === 
 check('…and it stays pending', (await HostApplication.findById(maleApp._id)).status === 'pending')
 await HostApplication.deleteOne({ _id: maleApp._id })
 
+// ---- Agency commissions + WhatsApp host registration ------------------------
+console.log('\nagency commissions + WhatsApp registration')
+{
+  const { Agency } = await import('../src/modules/hosts/hosts.models.js')
+  const { getConfig } = await import('../src/modules/config/config.service.js')
+  const WA = '9876512345'
+  await User.deleteMany({ phone: { $in: [WA, '9876512346', '9876512347'] } })
+  await Agency.deleteMany({ code: 'WAAG2026' })
+  r = await sup.post('/api/admin/agencies', { name: 'WA Agency', code: 'WAAG2026', owner: 'Ravi', phone: '+91 90000 11111', city: 'Pune', cut: 20, companyPct: 5 })
+  check('agency created with its own cut 20% and company 5%', r.status === 201 && r.data.agency.cut === 20 && r.data.agency.companyPct === 5, r.data)
+  const ag = r.data.agency
+  r = await sup.patch(`/api/admin/agencies/${ag.id}`, { companyPct: 31 })
+  check('company % above 30 → 400', r.status === 400)
+
+  const form = {
+    phone: WA, name: 'Neha WA', gender: 'Female', dob: '1999-05-02', city: 'Pune', languages: ['Hindi', 'English'],
+    photos: ['https://i.pravatar.cc/800?img=5'], agencyId: ag.id, rates: { video: 40, voice: 20 }, idType: 'Aadhaar', idLast4: '4321', notes: 'Form received on WhatsApp', confirmed: true,
+  }
+  r = await sup.post('/api/admin/hosts/register', { ...form, confirmed: false })
+  check('register without the "checked" tick → 400', r.status === 400)
+  r = await sup.post('/api/admin/hosts/register', { ...form, phone: '9876512346', gender: 'Male' })
+  check('register a man (women only) → 400', r.status === 400)
+  r = await sup.post('/api/admin/hosts/register', { ...form, phone: '9876512347', dob: '2012-01-01' })
+  check('register under 18 → 400', r.status === 400)
+  r = await sup.post('/api/admin/hosts/register', form)
+  check('register host via WhatsApp → 201', r.status === 201 && r.data.id, r.data)
+  const waId = r.data.id
+  const wa = await User.findById(waId)
+  check('…she is an active level-1 host in the agency, profile filled', wa?.host?.approved && wa.host.status === 'active' && wa.host.level === 1 && String(wa.host.agencyId) === ag.id && wa.profileDone && wa.name === 'Neha WA')
+  const waApp = await HostApplication.findOne({ user: waId })
+  check('…approved application kept with source whatsapp + who checked the ID', waApp?.status === 'approved' && waApp.source === 'whatsapp' && waApp.idVerifiedBy && waApp.id.last4 === '4321')
+  check('…welcome bonus paid', !!(await Earning.findOne({ host: waId, source: 'bonus' })))
+  check('…audit line written', !!(await AuditLog.findOne({ target: waId, action: /Registered host Neha WA/ })))
+  r = await sup.post('/api/admin/hosts/register', form)
+  check('same number again → 409 already a host', r.status === 409)
+  r = await sup.get('/api/admin/applications?status=approved&q=Neha')
+  check('applications list shows source whatsapp', r.data.items?.some(a => a.source === 'whatsapp'), r.data)
+
+  // Money split uses the agency's own percentages.
+  const coinInr = getConfig().economy.coinInr
+  const e1 = await recordEarning(waId, { source: 'video', coins: 100, fromName: 'Test', minutes: 1 })
+  const gross = Math.round(100 * coinInr * 100) / 100
+  const comm = Math.round(gross * e1.commissionPct) / 100
+  const share = gross - comm
+  check(`agency cut = 20% of host share (${e1.agency})`, Math.abs(e1.agency - share * 0.2) < 0.02, e1)
+  check(`company pays agency 5% of gross (${e1.agencyBonus})`, Math.abs(e1.agencyBonus - gross * 0.05) < 0.02, e1)
+  check('host net = share − agency cut (company bonus doesn’t touch the host)', Math.abs(e1.net - (share - e1.agency)) < 0.02, e1)
+  r = await sup.get(`/api/admin/agencies/${ag.id}?period=month`)
+  const m = r.data.agency?.money
+  check('agency breakdown: host, agency (both parts), company', m && Math.abs(m.agencyTotal - (e1.agency + e1.agencyBonus)) < 0.02 && Math.abs(m.companyNet - (e1.commission - e1.agencyBonus)) < 0.02 && Math.abs(m.hostNet - e1.net) < 0.02, m)
+  check('…and per host', r.data.hosts?.find(h => h.id === waId)?.money?.earnings === 1, r.data.hosts)
+  r = await sup.get('/api/admin/agencies?period=all')
+  check('agency list carries the breakdown', r.data.items?.find(a => a.id === ag.id)?.money?.agencyTotal > 0)
+
+  // Suspended agency: nothing to the agency, the host keeps her full share.
+  await sup.post(`/api/admin/agencies/${ag.id}/status`, { status: 'suspended', reason: 'test' })
+  const e2 = await recordEarning(waId, { source: 'video', coins: 100, fromName: 'Test', minutes: 1 })
+  check('suspended agency gets no cut or bonus', e2.agency === 0 && e2.agencyBonus === 0 && Math.abs(e2.net - (e2.gross - e2.commission)) < 0.02, e2)
+
+  await Earning.deleteMany({ host: waId })
+  await HostApplication.deleteMany({ user: waId })
+  await User.deleteMany({ phone: { $in: [WA, '9876512346', '9876512347'] } })
+  await Agency.deleteMany({ code: 'WAAG2026' })
+  await AuditLog.deleteMany({ target: { $in: [waId, ag.id] } })
+}
+
 console.log(`\n${pass} passed, ${fails.length} failed`)
 if (fails.length) console.log('Failed:\n - ' + fails.join('\n - '))
 await disconnectDb()

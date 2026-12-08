@@ -35,13 +35,15 @@ function Body({ r, range, setRange }) {
   const { economy, coinPacks } = db.config
   const cur = useMemo(() => withDayLabels(r.byDay), [r.byDay])
 
-  // REBU keeps what users spend minus what hosts are credited.
+  // REBU keeps what users spend minus what hosts and agencies are credited.
   const hostNet = r.earnings.hostNet
+  const agencyTotal = r.earnings.agencyTotal ?? r.earnings.agency ?? 0
   const k = {
     revenue: r.revenue,
     revenueT: trend(r.revenue, r.previousRevenue),
     payouts: hostNet,
-    net: r.revenue - hostNet,
+    agencies: agencyTotal,
+    net: r.revenue - hostNet - agencyTotal,
     take: r.takeRate,
   }
 
@@ -94,7 +96,7 @@ function Body({ r, range, setRange }) {
 
       <div className="a-grid c4">
         <Stat label="Gross revenue" value={inr(k.revenue)} trend={k.revenueT} sub={k.revenueT == null ? `last ${range} days` : 'vs previous period'} icon={IndianRupee} />
-        <Stat label="Est. REBU net" value={inr(k.net)} sub="revenue − host earnings" icon={Wallet} />
+        <Stat label="Est. REBU net" value={inr(k.net)} sub="revenue − host earnings − agency commission" icon={Wallet} />
         <Stat label="Host earnings" value={inr(k.payouts)} sub={`credited to hosts · ${inr(r.payouts.paid.amount)} paid out`} icon={HandCoins} />
         <Stat label="Take rate" value={pct(k.take, 1)} sub="REBU commission ÷ host gross" icon={Percent} />
       </div>
@@ -146,7 +148,13 @@ function Body({ r, range, setRange }) {
                 {pct(economy.commission[key] ?? 0)} REBU · <span className="a-muted">{pct(hostShare(key))} host</span>
               </FragmentRow>
             ))}
-            <FragmentRow term="Agency cut">{pct(economy.agencyCut)} of the host’s share</FragmentRow>
+            <FragmentRow term="Agency commission">
+              Set per agency (cut from host + paid by company) ·{' '}
+              <Link to="/admin/agencies" style={{ color: 'var(--brand)' }}>
+                Agencies
+              </Link>
+            </FragmentRow>
+            <FragmentRow term="Paid to agencies">{inr(k.agencies)} in this period</FragmentRow>
             <FragmentRow term="Withdrawal fee">{pct(economy.withdrawFee)}</FragmentRow>
           </dl>
         </Card>

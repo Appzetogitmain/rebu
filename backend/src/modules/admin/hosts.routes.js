@@ -10,6 +10,7 @@ import { User, hostCategoryOf } from '../users/user.model.js'
 import { Agency, HostApplication, PayoutMethod } from '../hosts/hosts.models.js'
 import { Earning, Withdrawal } from '../earnings/earnings.models.js'
 import { adjustEarnings, hostBalance, levelForGifts } from '../wallet/economy.service.js'
+import { registerHost } from '../hosts/hosts.service.js'
 import { getConfig } from '../config/config.service.js'
 import { Report } from '../reports/reports.models.js'
 import { applyStatus, balancesFor, oid, optModel, round2, rx, sorting, statusBody, statusText, withId, whoMap } from './admin.util.js'
@@ -20,6 +21,36 @@ hostsAdmin.get('/', allowRead(['host_targets', 'agencies', 'dashboard'], ['hosts
 hostsAdmin.get('/stats', allowRead(['host_levels'], ['hosts']))
 hostsAdmin.get('/:id', allowRead(['host_targets'], ['hosts']))
 hostsAdmin.use(allow('hosts'))
+
+// WhatsApp registration: the team verified her form and ID over WhatsApp and activates her here.
+const registerBody = z
+  .object({
+    phone: z.string().trim().regex(/^[6-9]\d{9}$/, 'A 10-digit mobile number'),
+    name: z.string().trim().min(2).max(40),
+    gender: z.enum(['Female', 'Male', 'Other']).default('Female'),
+    dob: z.coerce.date(),
+    city: z.string().trim().min(2).max(60),
+    languages: z.array(z.string().trim().min(2).max(30)).min(1).max(8),
+    bio: z.string().trim().max(300).optional().default(''),
+    photos: z.array(z.string().url()).min(1, 'Add at least one photo').max(6),
+    agencyId: z.union([z.literal(''), z.string().regex(/^[a-f\d]{24}$/i)]).optional().nullable(),
+    rates: z.object({ video: z.number().int().min(1).max(10000), voice: z.number().int().min(1).max(10000) }),
+    idType: z.string().trim().min(2).max(30),
+    idLast4: z.string().trim().regex(/^[A-Za-z0-9]{4}$/, 'Last 4 characters of the ID'),
+    notes: z.string().trim().max(500).optional().default(''),
+    confirmed: z.literal(true, { error: 'Confirm that the form and ID were checked' }),
+  })
+  .strict()
+
+hostsAdmin.post(
+  '/register',
+  ah(async (req, res) => {
+    const d = parse(registerBody, req.body)
+    const { user, app } = await registerHost({ ...d, agencyId: d.agencyId || null }, req.admin.name)
+    await audit(req, `Registered host ${d.name} (${d.phone}) via WhatsApp — ${d.idType} ••${d.idLast4} checked`, user._id, { applicationId: String(app._id) })
+    res.status(201).json({ id: String(user._id), applicationId: String(app._id) })
+  }),
+)
 
 const age = dob => (dob ? Math.floor((Date.now() - new Date(dob)) / (365.25 * 24 * 3600 * 1000)) : null)
 
