@@ -1,0 +1,231 @@
+/* Host registration page (opened from WhatsApp, mostly on phones). Flat REBU look. */
+.j-page {
+  --j-brand: #d81b60;
+  --j-ink: #16161a;
+  --j-muted: #6b6b76;
+  --j-line: #e7e3ef;
+  --j-bg: #f3effa;
+  --j-card: #ffffff;
+  --j-bad: #d92d20;
+  min-height: 100%;
+  background: var(--j-bg);
+  color: var(--j-ink);
+  font-size: 15px;
+  line-height: 1.45;
+}
+@media (prefers-color-scheme: dark) {
+  .j-page {
+    --j-ink: #f2f0f7;
+    --j-muted: #a7a3b3;
+    --j-line: #34303f;
+    --j-bg: #121016;
+    --j-card: #1c1922;
+  }
+}
+.j-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  font-weight: 700;
+  max-width: 560px;
+  margin: 0 auto;
+}
+.j-head img {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+}
+.j-main {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0 12px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.j-card {
+  background: var(--j-card);
+  border: 1px solid var(--j-line);
+  border-radius: 18px;
+  padding: 18px 16px;
+}
+.j-card h1 {
+  font-size: 22px;
+  margin: 0 0 6px;
+}
+.j-card h2 {
+  font-size: 20px;
+  margin: 8px 0;
+}
+.j-card h3 {
+  font-size: 16px;
+  margin: 0 0 12px;
+}
+.j-center {
+  text-align: center;
+}
+.j-icon {
+  font-size: 40px;
+}
+.j-lead {
+  color: var(--j-muted);
+  margin: 0 0 12px;
+}
+.j-login {
+  background: var(--j-bg);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-top: 8px;
+}
+.j-login span {
+  display: block;
+  color: var(--j-muted);
+  font-size: 13px;
+}
+.j-field {
+  margin-bottom: 14px;
+}
+.j-label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.j-req {
+  color: var(--j-brand);
+}
+.j-hint {
+  color: var(--j-muted);
+  font-size: 13px;
+  margin: -2px 0 8px;
+}
+.j-field input,
+.j-field select,
+.j-field textarea {
+  width: 100%;
+  border: 1px solid var(--j-line);
+  background: var(--j-card);
+  border-radius: 12px;
+  padding: 12px;
+  font-size: 16px; /* no zoom on iPhone */
+  outline: none;
+}
+.j-field input:focus,
+.j-field select:focus,
+.j-field textarea:focus {
+  border-color: var(--j-brand);
+}
+.j-field.bad input,
+.j-field.bad select {
+  border-color: var(--j-bad);
+}
+.j-error {
+  color: var(--j-bad);
+  font-size: 13px;
+  margin: 6px 0 0;
+}
+.j-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.j-chips button {
+  border: 1px solid var(--j-line);
+  background: var(--j-card);
+  border-radius: 999px;
+  padding: 7px 13px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.j-chips button.on {
+  background: var(--j-brand);
+  border-color: var(--j-brand);
+  color: #fff;
+  font-weight: 600;
+}
+.j-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.j-thumb {
+  position: relative;
+  width: 86px;
+  height: 108px;
+}
+.j-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 12px;
+}
+.j-thumb button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.j-add {
+  width: 86px;
+  height: 108px;
+  border: 2px dashed var(--j-line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--j-brand);
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+}
+.j-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.j-check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.j-check input {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  accent-color: var(--j-brand);
+  flex: none;
+}
+.j-check.bad span {
+  color: var(--j-bad);
+}
+.j-check a {
+  color: var(--j-brand);
+}
+.j-submit {
+  width: 100%;
+  margin-top: 16px;
+  border: 0;
+  border-radius: 14px;
+  padding: 15px;
+  background: var(--j-brand);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.j-submit:disabled {
+  opacity: 0.6;
+}
+.j-foot {
+  text-align: center;
+  color: var(--j-muted);
+  font-size: 12px;
+  padding: 8px 0 24px;
+}

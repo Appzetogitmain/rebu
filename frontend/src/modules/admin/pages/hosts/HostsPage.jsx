@@ -142,7 +142,7 @@ export default function HostsPage() {
         actions={
           <>
           <Button variant="primary" icon={MessageCircle} onClick={() => setRegistering(true)}>
-            Register host
+            Add host directly
           </Button>
           <Button
             icon={Download}

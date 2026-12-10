@@ -9,6 +9,7 @@ import { badgesAdmin, dashboardAdmin } from './dashboard.routes.js'
 import { usersAdmin } from './users.routes.js'
 import { hostsAdmin } from './hosts.routes.js'
 import { applicationsAdmin } from './applications.routes.js'
+import { invitesAdmin } from '../hosts/invites.js'
 import { agenciesAdmin } from './agencies.routes.js'
 import { callsAdmin, livesAdmin } from './activity.routes.js'
 import { reportsAdmin, supportAdmin } from './safety.routes.js'
@@ -48,6 +49,7 @@ adminRoutes.use('/badges', badgesAdmin)
 adminRoutes.use('/users', usersAdmin)
 adminRoutes.use('/hosts', hostsAdmin)
 adminRoutes.use('/applications', applicationsAdmin)
+adminRoutes.use('/host-invites', invitesAdmin)
 adminRoutes.use('/agencies', agenciesAdmin)
 adminRoutes.use('/calls', callsAdmin)
 adminRoutes.use('/lives', livesAdmin)

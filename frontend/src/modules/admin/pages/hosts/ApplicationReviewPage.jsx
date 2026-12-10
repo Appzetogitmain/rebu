@@ -257,7 +257,7 @@ function Review({ d, reload }) {
         <div className="a-stack">
           <Card
             title="Face match"
-            subtitle="Live selfie taken in the app vs. the main profile photo"
+            subtitle={app.source === 'link' ? 'Selfie from her registration link vs. the main profile photo' : 'Live selfie taken in the app vs. the main profile photo'}
             actions={typeof app.faceMatch === 'number' ? <Badge tone={matchTone(app.faceMatch)}>{app.faceMatch}% match</Badge> : <Badge>Not scored</Badge>}
           >
             <div className="a-grid c2">

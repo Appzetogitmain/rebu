@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Copy, ImagePlus, X } from 'lucide-react'
+import { ImagePlus, X } from 'lucide-react'
 import { useToast } from '../../hooks/useToast'
 import { useStore } from '../../hooks/useStore'
 import { api, errorText } from '../../api/client'
@@ -8,28 +8,6 @@ import { Button, Field, Input, Modal, Select, Switch, Textarea } from '../../com
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const MAX_IMAGE = 8 * 1024 * 1024
 const LANGS = ['Hindi', 'English', 'Marathi', 'Bengali', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Gujarati', 'Punjabi', 'Urdu', 'Odia']
-
-/** The form the team pastes into WhatsApp for a candidate to fill in and send back. */
-export const WHATSAPP_FORM = `*REBU Host Registration Form*
-Please fill in every line and send this message back, with your photos and ID.
-
-1. Full name (as on ID):
-2. Name to show in the app:
-3. Mobile number (for REBU login):
-4. Date of birth (DD/MM/YYYY):
-5. City and state:
-6. Languages you speak:
-7. Agency name or code (if an agency referred you):
-8. ID type (Aadhaar / PAN / Passport / Driving licence):
-9. Last 4 digits of the ID number:
-10. A few lines about yourself:
-
-Also send:
-• 2–3 clear photos of yourself (face visible, no filters)
-• A photo of your ID (front)
-• A selfie holding your ID
-
-By sending this form you confirm you are 18 or older and agree to the REBU Terms of Service and Community Guidelines. Your account is activated only after the REBU team checks your details.`
 
 const age = dob => (dob ? Math.floor((Date.now() - new Date(dob)) / (365.25 * 864e5)) : null)
 
@@ -128,15 +106,6 @@ export default function RegisterHost({ open, agencies, onClose, onDone }) {
     }
   }
 
-  const copyForm = async () => {
-    try {
-      await navigator.clipboard.writeText(WHATSAPP_FORM)
-      toast('Registration form copied. Paste it into the WhatsApp chat.')
-    } catch {
-      toast('Couldn’t copy. Select the text in the help box instead.', 'error')
-    }
-  }
-
   const toggleLang = l => set({ languages: f.languages.includes(l) ? f.languages.filter(x => x !== l) : [...f.languages, l] })
   const activeAgencies = agencies.filter(a => a.status === 'active')
 
@@ -144,13 +113,10 @@ export default function RegisterHost({ open, agencies, onClose, onDone }) {
     <Modal
       open={open}
       wide
-      title="Register host (WhatsApp)"
+      title="Add a host directly"
       onClose={onClose}
       footer={
         <>
-          <Button icon={Copy} onClick={copyForm} style={{ marginRight: 'auto' }}>
-            Copy form for WhatsApp
-          </Button>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" onClick={submit} disabled={busy || uploading || (touched && !valid)}>
             {busy ? 'Activating…' : 'Activate host'}
@@ -160,8 +126,8 @@ export default function RegisterHost({ open, agencies, onClose, onDone }) {
     >
       <div className="a-stack">
         <p className="a-small a-muted" style={{ margin: 0 }}>
-          For candidates who sent the registration form over WhatsApp. Check her details, photos and ID there first, then fill this in. She becomes an active host straight away and signs in with
-          her mobile number.
+          Usually you’ll send a registration link instead (Host applications → Send registration link), so she fills in the form herself. Use this only when you already have all her
+          details, photos and ID. She becomes an active host straight away and signs in with her mobile number.
         </p>
         <div className="a-grid c2">
           <Field label="Mobile number" error={err('phone')} hint="She signs in to REBU with this number.">

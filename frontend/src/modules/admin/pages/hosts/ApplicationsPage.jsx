@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CheckCircle2, Clock, Hourglass, Percent } from 'lucide-react'
-import { serverTable, useApi, usePaging } from '../../hooks/useApi'
-import { Badge, Card, DataTable, Empty, PageHeader, SearchInput, Stat, Status, Tabs, Who } from '../../components/ui'
+import { CheckCircle2, Clock, Hourglass, Link2, Percent } from 'lucide-react'
+import { serverTable, useAdminEvent, useApi, usePaging } from '../../hooks/useApi'
+import { Badge, Button, Card, DataTable, Empty, PageHeader, SearchInput, Stat, Status, Tabs, Who } from '../../components/ui'
+import { InviteModal, LinksTable } from './HostLinks'
 import { ago, dateTime, ms } from '../../utils/format'
 
 const DAY = 86400000
@@ -33,8 +34,17 @@ export default function ApplicationsPage() {
   // Captured once per visit so render stays pure.
   const [now] = useState(() => Date.now())
 
-  const pg = usePaging({ status: tab, q: term || undefined }, 20)
+  const [inviting, setInviting] = useState(false)
+  const [linksKey, setLinksKey] = useState(0)
+  const agencies = useApi('/admin/agencies', { limit: 100 }).data?.items || []
+
+  const pg = usePaging({ status: tab === 'links' ? 'pending' : tab, q: term || undefined }, 20)
   const res = useApi('/admin/applications', pg.query)
+  // A candidate sent her form from a registration link.
+  useAdminEvent(['application:new'], () => {
+    res.reload()
+    setLinksKey(k => k + 1)
+  })
   const rows = res.data?.items
   const counts = res.data?.counts || {}
 
@@ -93,7 +103,18 @@ export default function ApplicationsPage() {
         ),
     },
     { key: 'agencyCode', label: 'Agency code', render: a => (a.agencyCode ? <span className="a-mono">{a.agencyCode}</span> : <span className="a-faint">—</span>) },
-    { key: 'source', label: 'Came via', render: a => (a.source === 'whatsapp' ? <Badge tone="success">WhatsApp · {a.reviewedBy || 'admin'}</Badge> : <span className="a-small a-muted">App form</span>) },
+    {
+      key: 'source',
+      label: 'Came via',
+      render: a =>
+        a.source === 'link' ? (
+          <Badge tone="info">WhatsApp link</Badge>
+        ) : a.source === 'whatsapp' ? (
+          <Badge tone="success">Added by {a.reviewedBy || 'admin'}</Badge>
+        ) : (
+          <span className="a-small a-muted">App form</span>
+        ),
+    },
     tab === 'pending'
       ? { key: 'status', label: 'Status', render: a => <Status value={a.status} /> }
       : {
@@ -112,7 +133,16 @@ export default function ApplicationsPage() {
 
   return (
     <>
-      <PageHeader title="Host applications" subtitle="Review new host sign-ups. Oldest pending applications are shown first." />
+      <PageHeader
+        title="Host applications"
+        subtitle="Review new host sign-ups from the app and from WhatsApp registration links. Oldest pending applications are shown first."
+        actions={
+          <Button variant="primary" icon={Link2} onClick={() => setInviting(true)}>
+            Send registration link
+          </Button>
+        }
+      />
+      {inviting ? <InviteModal open agencies={agencies} onClose={() => setInviting(false)} onCreated={() => setLinksKey(k => k + 1)} /> : null}
 
       <div className="a-grid c4" style={{ marginBottom: 20 }}>
         <Stat label="Pending" value={stats.pending} icon={Hourglass} sub={stats.pending ? `oldest waiting ${waitLabel(stats.oldest)}` : 'Queue is clear'} />
@@ -128,9 +158,13 @@ export default function ApplicationsPage() {
           { value: 'pending', label: 'Pending', count: counts.pending },
           { value: 'approved', label: 'Approved', count: counts.approved },
           { value: 'rejected', label: 'Rejected', count: counts.rejected },
+          { value: 'links', label: 'Registration links' },
         ]}
       />
 
+      {tab === 'links' ? (
+        <LinksTable reloadKey={linksKey} onOpenApplication={id => navigate(`/admin/host-applications/${id}`)} />
+      ) : (
       <Card padded={false}>
         <DataTable
           key={tab}
@@ -150,6 +184,7 @@ export default function ApplicationsPage() {
           }
         />
       </Card>
+      )}
     </>
   )
 }

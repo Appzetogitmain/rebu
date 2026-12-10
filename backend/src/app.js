@@ -15,6 +15,7 @@ import { meRoutes } from './modules/users/users.routes.js'
 import { walletRoutes } from './modules/wallet/wallet.routes.js'
 import { hostsRoutes } from './modules/hosts/hosts.routes.js'
 import { hostRoutes } from './modules/hosts/host.routes.js'
+import { joinRoutes } from './modules/hosts/invites.js'
 import { callsRoutes } from './modules/calls/calls.routes.js'
 import { chatRoutes } from './modules/chat/chat.routes.js'
 import { livesRoutes } from './modules/lives/lives.routes.js'
@@ -63,6 +64,7 @@ export function createApp() {
   api.use('/auth', authRoutes)
   api.get('/config', (req, res) => res.json(publicConfig()))
   api.use('/content', publicContentRoutes) // live banners, policy pages
+  api.use('/join', joinRoutes) // host registration links sent on WhatsApp (web form)
   // Signed-in users (and hosts — a host is a user with an approved host block)
   const user = requireUser(User)
   api.use('/me', user, meRoutes)

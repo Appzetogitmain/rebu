@@ -367,7 +367,7 @@ function HostsTab({ d, set }) {
         <Field
           style={{ marginTop: 16 }}
           label="Host recruitment WhatsApp"
-          hint="The official number from your Instagram ads. “Become a host” in the app shows a button to chat on WhatsApp. After checking her form there, activate her with Hosts → Register host. Leave empty to hide the button."
+          hint="The official number from your Instagram ads. “Become a host” in the app shows a button to chat on WhatsApp. When she messages, send her a registration link from Host applications → Send registration link. Leave empty to hide the button."
           error={waError(d.hostApply.whatsapp)}
         >
           <Input className="a-mono" value={d.hostApply.whatsapp || ''} onChange={e => ha({ whatsapp: e.target.value.replace(/[^\d+\s-]/g, '') })} placeholder="+91 98765 43210" maxLength={20} />

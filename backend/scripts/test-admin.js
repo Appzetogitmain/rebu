@@ -517,6 +517,65 @@ console.log('\nagency commissions + WhatsApp registration')
   await AuditLog.deleteMany({ target: { $in: [waId, ag.id] } })
 }
 
+// ---- Registration links sent on WhatsApp (web form) ---------------------------
+console.log('\nhost registration links')
+{
+  const { HostInvite, Agency } = await import('../src/modules/hosts/hosts.models.js')
+  const PH = '9876512360'
+  await User.deleteMany({ phone: PH })
+  await HostInvite.deleteMany({ phone: PH })
+  const star = await Agency.findOne({ status: 'active' }).lean()
+  r = await sup.post('/api/admin/host-invites', { phone: '12345', name: 'Bad' })
+  check('link needs a valid WhatsApp number → 400', r.status === 400)
+  r = await sup.post('/api/admin/host-invites', { phone: PH, name: 'Meena Link', agencyId: star ? String(star._id) : '', days: 7 })
+  check('admin creates a registration link → 201', r.status === 201 && r.data.invite?.token && r.data.invite.status === 'open', r.data)
+  const first = r.data.invite
+  r = await sup.post('/api/admin/host-invites', { phone: PH, name: 'Meena Link', agencyId: star ? String(star._id) : '' })
+  const inv = r.data.invite
+  check('a new link for the same number cancels the old one', (await HostInvite.findById(first.id)).status === 'revoked')
+  r = await call('GET', `/api/join/${first.token}`)
+  check('old link → 410 with a friendly message', r.status === 410 && /cancelled/.test(r.data?.error?.message || ''), r.data)
+  r = await call('GET', '/api/join/nosuchtoken')
+  check('unknown link → 404', r.status === 404)
+  r = await call('GET', `/api/join/${inv.token}`)
+  check('form data: masked number, agency, rules, allowed prices', r.status === 200 && r.data.phone.endsWith('2360') && !r.data.phone.includes('98765') && (!star || r.data.agency?.code === star.code) && r.data.rates.video.length > 0, r.data)
+  const rates = { video: r.data.rates.video[0], voice: r.data.rates.voice[0] }
+  // 1x1 PNG
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+  const up = await fetch(`${API}/api/join/${inv.token}/upload`, { method: 'POST', headers: { 'content-type': 'image/png' }, body: png }).then(x => x.json())
+  check('public upload through the link works', !!up.url, up)
+  const form = {
+    name: 'Meena', gender: 'Female', dob: '2000-03-04', city: 'Indore', languages: ['Hindi'], bio: 'Love music',
+    photos: [up.url], selfie: up.url, id: { type: 'Aadhaar', last4: '1122', photo: up.url }, rates, agencyCode: 'IGNORED',
+  }
+  r = await call('POST', `/api/join/${inv.token}/submit`, { body: { ...form, gender: 'Male' } })
+  check('man → 403 (women only)', r.status === 403)
+  r = await call('POST', `/api/join/${inv.token}/submit`, { body: { ...form, dob: '2012-01-01' } })
+  check('under 18 → 400', r.status === 400)
+  r = await call('POST', `/api/join/${inv.token}/submit`, { body: form })
+  check('candidate submits the form → 201', r.status === 201, r.data)
+  const u = await User.findOne({ phone: PH })
+  const app = await HostApplication.findOne({ user: u?._id })
+  check('…account made on the link’s number, NOT a host yet', u && !u.host?.approved && u.profileDone && u.name === 'Meena')
+  check('…pending application, source link, admin’s agency wins', app?.status === 'pending' && app.source === 'link' && (!star || app.agencyCode === star.code), app)
+  r = await call('POST', `/api/join/${inv.token}/submit`, { body: form })
+  check('link can’t be used twice → 410', r.status === 410)
+  r = await sup.get('/api/admin/host-invites?status=used')
+  check('admin list shows the link as used with its application', r.data.items?.some(x => x.id === inv.id && x.applicationStatus === 'pending'), r.data)
+  r = await sup.post(`/api/admin/applications/${app._id}/approve`, { rates })
+  check('team approves it in Host applications → she becomes a host', r.status === 200 && (await User.findById(u._id)).host?.approved, r.data)
+  r = await sup.post('/api/admin/host-invites', { phone: PH })
+  check('no new link for someone who is already a host → 409', r.status === 409)
+  const open = await sup.post('/api/admin/host-invites', { phone: '9876512361', name: 'Revoke me' })
+  r = await sup.post(`/api/admin/host-invites/${open.data.invite.id}/revoke`)
+  check('admin can cancel an unused link', r.status === 200 && r.data.invite.status === 'revoked')
+
+  await Earning.deleteMany({ host: u._id })
+  await HostApplication.deleteMany({ user: u._id })
+  await User.deleteMany({ phone: { $in: [PH, '9876512361'] } })
+  await HostInvite.deleteMany({ phone: { $in: [PH, '9876512361'] } })
+}
+
 console.log(`\n${pass} passed, ${fails.length} failed`)
 if (fails.length) console.log('Failed:\n - ' + fails.join('\n - '))
 await disconnectDb()

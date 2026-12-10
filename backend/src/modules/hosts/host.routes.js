@@ -30,7 +30,7 @@ const oid = id => new mongoose.Types.ObjectId(String(id))
 const SOURCES = ['video', 'voice', 'chat', 'gift', 'ticket', 'bonus']
 
 /** Throws 400 unless both rates are listed tiers within the level's cap. */
-function checkRates(rates, level) {
+export function checkRates(rates, level) {
   const { rateTiers } = getConfig()
   const cap = levelCap(level)
   const errs = []
@@ -63,7 +63,7 @@ const appOut = a =>
     createdAt: a.createdAt,
   }
 
-function applicationSchema() {
+export function applicationSchema() {
   const { hostApply } = getConfig().settings
   const url = z.string().trim().url()
   return z.object({

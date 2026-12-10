@@ -20,6 +20,26 @@ const agencySchema = new Schema(
 
 export const Agency = mongoose.model('Agency', agencySchema)
 
+// Registration link an admin sends a candidate on WhatsApp. One person, one use;
+// her login number is fixed to `phone` (the WhatsApp number she messaged from).
+const inviteSchema = new Schema(
+  {
+    token: { type: String, required: true, unique: true },
+    phone: { type: String, required: true },
+    name: String,
+    agencyId: { type: Schema.Types.ObjectId, ref: 'Agency', default: null },
+    note: String,
+    createdBy: String,
+    expiresAt: { type: Date, required: true },
+    status: { type: String, enum: ['open', 'used', 'revoked'], default: 'open', index: true },
+    uploads: { type: Number, default: 0 },
+    usedAt: Date,
+    applicationId: { type: Schema.Types.ObjectId, ref: 'HostApplication' },
+  },
+  { timestamps: true },
+)
+export const HostInvite = mongoose.model('HostInvite', inviteSchema)
+
 const applicationSchema = new Schema(
   {
     user: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
@@ -34,8 +54,10 @@ const applicationSchema = new Schema(
     id: { type: { type: String }, last4: String, photo: String },
     agencyCode: String,
     rates: { video: Number, voice: Number },
-    // 'app' = in-app form; 'whatsapp' = form shared over WhatsApp, verified and registered by an admin.
-    source: { type: String, enum: ['app', 'whatsapp'], default: 'app' },
+    // 'app' = in-app form; 'link' = web form from a registration link an admin sent on WhatsApp;
+    // 'whatsapp' = details checked on WhatsApp and registered directly by an admin.
+    source: { type: String, enum: ['app', 'link', 'whatsapp'], default: 'app' },
+    inviteId: { type: Schema.Types.ObjectId, ref: 'HostInvite' },
     city: String,
     notes: String, // admin-only (WhatsApp registrations)
     idVerifiedBy: String,
