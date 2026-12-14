@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   FlatList,
   Image,
   Keyboard,
@@ -280,7 +281,17 @@ export default function ChatRoomScreen({ navigation, route }) {
     if (!(await sendMessage({ type: 'text', text: t }))) setText(t);
   };
 
-  const callUser = video => navigation.navigate('Call', { user: host, video });
+  const callUser = video => {
+    // Hosts choose which call types they take right now.
+    if (host.online && (video ? host.videoOn === false : host.voiceOn === false)) {
+      Alert.alert(
+        video ? 'Video calls are off' : 'Audio calls are off',
+        `${host.name} is only taking ${video ? 'audio' : 'video'} calls right now.`,
+      );
+      return;
+    }
+    navigation.navigate('Call', { user: host, video });
+  };
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>

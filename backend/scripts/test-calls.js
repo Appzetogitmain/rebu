@@ -271,6 +271,35 @@ try {
   ok(none.status === 404 && none.error.code === 'no_hosts', 'no free hosts → friendly 404', none)
   await User.updateMany({ phone: { $in: ['9000000001', '9000000003', '9000000005'] } }, { $set: { 'host.online': true } })
 
+  // ---------- 4b. available for audio / video calls ----------
+  section('Available for audio / video calls')
+  let av = await api(T.h3, 'PATCH', '/host/me', { available: { video: false } })
+  ok(av.host?.online === true && av.host.available.video === false && av.host.available.voice === true, 'host switches video off, stays online for audio', av.host)
+  ok(av.user?.host?.available?.video === false && av.user.host.available.voice === true, 'public profile shows audio only', av.user?.host)
+  const vNo = await api(T.user, 'POST', '/calls', { hostId: String(h3._id), type: 'video' })
+  ok(vNo.status === 409 && vNo.error.code === 'type_unavailable' && /video/.test(vNo.error.message), 'video call to an audio-only host → 409', vNo)
+  const aYes = await api(T.user, 'POST', '/calls', { hostId: String(h3._id), type: 'voice' })
+  ok(aYes.status === 201, 'audio call to her still works', aYes)
+  await api(T.user, 'POST', `/calls/${aYes.call?.id}/cancel`)
+  av = await api(T.h3, 'PATCH', '/host/me', { available: { voice: false } })
+  ok(av.host?.online === false, 'both switches off → offline', av.host)
+  av = await api(T.h3, 'PATCH', '/host/me', { available: { video: true } })
+  ok(av.host?.online === true && av.host.available.video === true && av.host.available.voice === false, 'from offline, turning on video only → video only', av.host)
+  const aNo = await api(T.user, 'POST', '/calls', { hostId: String(h3._id), type: 'voice' })
+  ok(aNo.status === 409 && aNo.error.code === 'type_unavailable', 'audio call to a video-only host → 409', aNo)
+  // Random video skips hosts who switched video off.
+  await User.updateMany({ phone: { $in: ['9000000001', '9000000005'] } }, { $set: { 'host.available.voice': false } })
+  await User.updateOne({ _id: h3._id }, { $set: { 'host.available.voice': false, 'host.available.video': true } })
+  await User.updateMany({ phone: { $in: ['9000000001', '9000000003', '9000000005'] } }, { $set: { 'host.available.voice': false } })
+  const rAudio = await api(T.user, 'POST', '/calls/random', { type: 'voice' })
+  ok(rAudio.status === 404, 'random audio with no host taking audio → 404', rAudio)
+  // Older apps: one switch turns both types on/off.
+  av = await api(T.h3, 'PATCH', '/host/me', { online: true })
+  ok(av.host?.online === true && av.host.available.video && av.host.available.voice, 'old app "online" → both types on', av.host)
+  av = await api(T.h3, 'PATCH', '/host/me', { online: false })
+  ok(av.host?.online === false && !av.host.available.video && !av.host.available.voice, 'old app "offline" → both off', av.host)
+  await User.updateMany({ phone: { $in: ['9000000001', '9000000003', '9000000005'] } }, { $set: { 'host.online': true, 'host.available.video': true, 'host.available.voice': true } })
+
   // ---------- 5. block ----------
   await User.updateOne({ _id: h3._id }, { $set: { blocked: [demo._id] } })
   const blk = await api(T.user, 'POST', '/calls', { hostId: String(h3._id), type: 'voice' })

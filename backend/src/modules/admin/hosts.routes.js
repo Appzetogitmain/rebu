@@ -323,7 +323,7 @@ hostsAdmin.post(
   ah(async (req, res) => {
     const { reason } = parse(z.object({ reason: z.string().trim().max(300).optional() }), req.body || {})
     await loadHost(req.params.id)
-    await User.updateOne({ _id: req.params.id }, { $set: { 'host.online': false } })
+    await User.updateOne({ _id: req.params.id }, { $set: { 'host.online': false, 'host.available.video': false, 'host.available.voice': false } })
     toUser(req.params.id, 'host:force_offline', { reason: reason || '' })
     await audit(req, `Forced host offline${reason ? ` — ${reason}` : ''}`, req.params.id)
     res.json({ ok: true })

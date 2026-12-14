@@ -151,7 +151,10 @@ meRoutes.delete(
     u.bio = ''
     u.email = undefined
     u.device = {}
-    if (u.host) u.host.online = false
+    if (u.host) {
+      u.host.online = false
+      u.host.available = { video: false, voice: false }
+    }
     await u.save()
     res.json({ ok: true })
   }),

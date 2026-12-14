@@ -12,6 +12,7 @@ import { useApp } from '../../context/AppContext';
 import Screen from '../../components/Screen';
 import Header from '../../components/Header';
 import Txt from '../../components/Txt';
+import CallAvailability from '../../components/CallAvailability';
 import {
   CallFab,
   HostCircles,
@@ -79,7 +80,7 @@ function Grid({ hosts, header, empty, navigation }) {
 /* ---------- For You ---------- */
 export function ForYouScreen({ navigation }) {
   const hosts = useHosts();
-  const { following } = useApp();
+  const { following, isHost } = useApp();
   const followed = byOnline(hosts.filter(h => following.includes(h.id)));
   const open = h => openHost(navigation, h);
   return (
@@ -89,6 +90,7 @@ export function ForYouScreen({ navigation }) {
         hosts={byOnline(hosts)}
         header={
           <>
+            {isHost ? <CallAvailability style={styles.avail} /> : null}
             <QuickActions />
             <HostCircles title="Following" hosts={followed} onPress={open} />
             <HostCircles
@@ -170,6 +172,7 @@ export function HostListScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
+  avail: { marginHorizontal: 12, marginTop: 6, marginBottom: 4 },
   grid: { paddingHorizontal: GAP, paddingBottom: 96, gap: GAP },
   gridRow: { gap: GAP },
   explore: { paddingBottom: 96 },

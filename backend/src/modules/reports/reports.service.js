@@ -28,7 +28,7 @@ export async function maybeAutoSuspend(targetType, targetId) {
   if (open < max) return false
   const reason = `Auto-suspended after ${open} open reports`
   const set = { status: 'suspended', statusReason: reason, suspendedUntil: null }
-  if (targetType === 'host') Object.assign(set, { 'host.status': 'suspended', 'host.online': false })
+  if (targetType === 'host') Object.assign(set, { 'host.status': 'suspended', 'host.online': false, 'host.available.video': false, 'host.available.voice': false })
   // Conditional so concurrent reports only suspend (and audit) once.
   const r = await User.updateOne({ _id: targetId, status: 'active' }, { $set: set })
   if (!r.modifiedCount) return false

@@ -11,7 +11,6 @@ import {
   Gem,
   Lock,
   Phone,
-  Radio,
   Video,
   Wallet,
 } from 'lucide-react-native';
@@ -24,6 +23,7 @@ import { canGoLive, hostIdLabel } from '../../utils/hosting';
 import Screen from '../../components/Screen';
 import Header from '../../components/Header';
 import Txt from '../../components/Txt';
+import CallAvailability from '../../components/CallAvailability';
 import Button from '../../components/Button';
 import Input from '../../components/Input';
 import Sheet from '../../components/Sheet';
@@ -64,8 +64,6 @@ export default function HostCenterScreen({ navigation, tab }) {
     hostCategory,
     hostRates,
     setHostRates,
-    hostOnline,
-    setHostOnline,
     earnings,
     balance,
     hostAgency,
@@ -198,20 +196,7 @@ export default function HostCenterScreen({ navigation, tab }) {
             </Pressable>
           </View>
           <View style={styles.sep} />
-          <ListRow
-            icon={Radio}
-            iconColor={hostOnline ? colors.success : colors.textMuted}
-            iconBg={hostOnline ? '#DFF7EE' : colors.surfaceMuted}
-            title={hostOnline ? 'Available for calls' : 'Not available'}
-            subtitle={
-              hostOnline
-                ? 'Users can video & voice call you now.'
-                : 'Turn on to start receiving calls.'
-            }
-            toggle={hostOnline}
-            onToggle={setHostOnline}
-            last
-          />
+          <CallAvailability style={styles.availInCard} />
         </Card>
 
         {/* Main actions */}
@@ -604,6 +589,7 @@ export default function HostCenterScreen({ navigation, tab }) {
 }
 
 const styles = StyleSheet.create({
+  availInCard: { margin: 10, borderWidth: 0, padding: 4 },
   flex: { flex: 1 },
   body: { paddingHorizontal: spacing.md, paddingBottom: 24 },
   me: { paddingBottom: 0 },

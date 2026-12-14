@@ -23,6 +23,9 @@ export function toAppHost(p) {
     isHost: !!p.isHost,
     vip: p.vip || 0,
     online: !!h.online,
+    // Which call types she is taking now (her two switches). Older servers: online = both.
+    videoOn: h.available ? !!h.available.video : !!h.online,
+    voiceOn: h.available ? !!h.available.voice : !!h.online,
     busy: !!h.busy,
     videoRate: h.rates?.video ?? 40,
     voiceRate: h.rates?.voice ?? 20,

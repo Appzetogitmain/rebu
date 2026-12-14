@@ -14,7 +14,6 @@ import {
   FileText,
   LogOut,
   Phone,
-  Radio,
   Settings,
   Shirt,
   Shield,
@@ -27,6 +26,7 @@ import { STORE_ITEMS } from '../../data/social';
 import Screen from '../../components/Screen';
 import Header from '../../components/Header';
 import Txt from '../../components/Txt';
+import CallAvailability from '../../components/CallAvailability';
 import ListRow, { Card } from '../../components/ListRow';
 import { VipBadge } from '../../components/Social';
 import { CoinIcon } from '../../components/CoinPill';
@@ -89,8 +89,6 @@ export default function MyProfileScreen({ navigation }) {
     coins,
     isHost,
     hostApp,
-    hostOnline,
-    setHostOnline,
     signOut,
     following,
     greeted,
@@ -189,19 +187,7 @@ export default function MyProfileScreen({ navigation }) {
 
       {isHost ? (
         <Card padded={false} style={styles.section}>
-          <ListRow
-            icon={Radio}
-            iconColor={hostOnline ? colors.success : colors.textMuted}
-            iconBg={hostOnline ? '#DFF7EE' : colors.surfaceMuted}
-            title={hostOnline ? 'Online · available for calls' : 'Offline'}
-            subtitle={
-              hostOnline
-                ? 'Users can call you now.'
-                : 'Go online to receive calls.'
-            }
-            toggle={hostOnline}
-            onToggle={setHostOnline}
-          />
+          <CallAvailability compact style={styles.availInCard} />
           <ListRow
             icon={TrendingUp}
             title="Host Center"
@@ -389,6 +375,7 @@ export default function MyProfileScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
+  availInCard: { margin: 10, borderWidth: 0, padding: 4 },
   flex: { flex: 1 },
   header: {
     flexDirection: 'row',

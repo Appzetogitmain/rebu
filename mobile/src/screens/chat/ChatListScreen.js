@@ -339,7 +339,7 @@ export default function ChatListScreen({ navigation }) {
                     navigation.navigate('HostProfile', { host: h })
                   }
                   right={
-                    i === 0 && h.online ? (
+                    i === 0 && h.online && h.videoOn !== false ? (
                       <Pressable
                         style={styles.outlineBtn}
                         onPress={() =>

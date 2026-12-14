@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Alert,
   Dimensions,
   Image,
   Pressable,
@@ -56,7 +57,20 @@ export default function HostProfileScreen({ navigation, route }) {
   const tags = (host.interests || [])
     .map(k => INTERESTS.find(i => i.key === k))
     .filter(Boolean);
-  const call = video => navigation.navigate('Call', { user: host, video });
+  const callNow = video => navigation.navigate('Call', { user: host, video });
+  // She picks which call types she takes; explain instead of starting a call that will fail.
+  const videoOn = host.videoOn !== false;
+  const voiceOn = host.voiceOn !== false;
+  const call = video => {
+    if (host.online && !(video ? videoOn : voiceOn)) {
+      Alert.alert(
+        video ? 'Video calls are off' : 'Audio calls are off',
+        `${host.name} is only taking ${video ? 'audio' : 'video'} calls right now.`,
+      );
+      return;
+    }
+    callNow(video);
+  };
   const chat = {
     userId: host.id,
     name: host.name,
@@ -210,8 +224,8 @@ export default function HostProfileScreen({ navigation, route }) {
 
           <Card style={styles.rates}>
             {[
-              { icon: Video, label: 'Video call', rate: host.videoRate },
-              { icon: Phone, label: 'Voice call', rate: host.voiceRate },
+              { icon: Video, label: 'Video call', rate: host.videoRate, off: host.online && !videoOn },
+              { icon: Phone, label: 'Voice call', rate: host.voiceRate, off: host.online && !voiceOn },
             ].map((r, i) => (
               <View
                 key={r.label}
@@ -222,6 +236,7 @@ export default function HostProfileScreen({ navigation, route }) {
                 </View>
                 <Txt variant="label" style={styles.flex}>
                   {r.label}
+                  {r.off ? <Txt variant="small"> · off now</Txt> : null}
                 </Txt>
                 <CoinIcon size={14} />
                 <Txt variant="label">{r.rate} coins/min</Txt>
@@ -280,17 +295,25 @@ export default function HostProfileScreen({ navigation, route }) {
           color={colors.warning}
           onPress={() => setGift(true)}
         />
-        <IconButton
-          icon={Phone}
-          size={50}
-          color={colors.primary}
-          onPress={() => call(false)}
-        />
+        <View style={host.online && !voiceOn ? styles.off : null}>
+          <IconButton
+            icon={Phone}
+            size={50}
+            color={colors.primary}
+            onPress={() => call(false)}
+          />
+        </View>
         <Button
-          title={host.online ? `Video · ${host.videoRate}/min` : 'Offline'}
+          title={
+            !host.online
+              ? 'Offline'
+              : videoOn
+              ? `Video · ${host.videoRate}/min`
+              : 'Audio calls only'
+          }
           icon={Video}
           size="md"
-          disabled={!host.online}
+          disabled={!host.online || !videoOn}
           onPress={() => call(true)}
           style={styles.flex}
         />
@@ -339,6 +362,7 @@ export default function HostProfileScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
+  off: { opacity: 0.35 },
   root: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
   scroll: { paddingBottom: 120 },

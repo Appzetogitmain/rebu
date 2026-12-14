@@ -56,6 +56,12 @@ export const HOST_RATE_TIERS = {
 
 // Server user → the shape screens already use (photos[0], age, vip…).
 const PLACEHOLDER = 'https://i.pravatar.cc/800?img=68';
+// From a server host block: online + per-type switches (older servers send online only).
+const availFrom = h => ({
+  video: !!h?.online && h?.available?.video !== false,
+  voice: !!h?.online && h?.available?.voice !== false,
+});
+
 export function toAppUser(u) {
   const age = u.dob
     ? Math.floor((Date.now() - new Date(u.dob).getTime()) / (365.25 * 864e5))
@@ -103,7 +109,11 @@ export function AppProvider({ children }) {
   const [hostRates, setHostRates] = useState({ video: 40, voice: 20 });
   const [hydrated, setHydrated] = useState(false);
   const [config, setConfig] = useState(null); // GET /config (prices, gifts, levels…)
-  const [hostOnline, setHostOnline] = useState(false);
+  // The host's two switches: available for video calls / audio calls.
+  const [hostAvail, setHostAvail] = useState({ video: false, voice: false });
+  const hostAvailRef = useRef(hostAvail);
+  hostAvailRef.current = hostAvail;
+  const hostOnline = hostAvail.video || hostAvail.voice;
   const [incomingCall, setIncomingCall] = useState(null);
   // Host money (GET /host/*).
   const [earnings, setEarnings] = useState([]);
@@ -155,8 +165,19 @@ export function AppProvider({ children }) {
 
   // Availability lives on the server so users see the right online state.
   const setHostOnlineRemote = useCallback(on => {
-    setHostOnline(on);
-    patch('/host/me', { online: on }).catch(() => setHostOnline(!on));
+    const before = hostAvailRef.current;
+    setHostAvail({ video: on, voice: on });
+    patch('/host/me', { available: { video: on, voice: on } })
+      .then(r => r?.host && setHostAvail(availFrom(r.host)))
+      .catch(() => setHostAvail(before));
+  }, []);
+  // One call type on/off: "Available for audio calls" / "Available for video calls".
+  const setHostAvailable = useCallback((type, on) => {
+    const before = hostAvailRef.current;
+    setHostAvail(a => ({ ...a, [type]: on }));
+    patch('/host/me', { available: { [type]: on } })
+      .then(r => r?.host && setHostAvail(availFrom(r.host)))
+      .catch(() => setHostAvail(before));
   }, []);
 
   // ---- Device preferences ---------------------------------------------------
@@ -193,7 +214,7 @@ export function AppProvider({ children }) {
     setHostInfo(me);
     setServerBalance(me.balance);
     setHostRates(me.host.rates);
-    setHostOnline(!!me.host.online);
+    setHostAvail(availFrom(me.host));
     setHostAgency(me.agency?.code || null);
     setEarnings(
       earn.items.map(e => ({
@@ -249,7 +270,7 @@ export function AppProvider({ children }) {
       setIsHost(!!u.host?.approved);
       if (u.host?.approved) {
         setHostRates(u.host.rates);
-        setHostOnline(!!u.host.online);
+        setHostAvail(availFrom(u.host));
       }
       setFollowing((u.following || []).map(String));
     },
@@ -268,7 +289,7 @@ export function AppProvider({ children }) {
     setAuthed(false);
     setReconnecting(false);
     setProfileDone(false);
-    setHostOnline(false);
+    setHostAvail({ video: false, voice: false });
     setIncomingCall(null);
     setStore(EMPTY_STORE);
     setGreeted([]);
@@ -618,6 +639,8 @@ export function AppProvider({ children }) {
       hostCategory,
       callMinutes,
       hostOnline,
+      hostAvail,
+      setHostAvailable,
       incomingCall,
       earnings,
       withdrawals,
@@ -692,6 +715,8 @@ export function AppProvider({ children }) {
       hostCategory,
       callMinutes,
       hostOnline,
+      hostAvail,
+      setHostAvailable,
       incomingCall,
       earnings,
       withdrawals,

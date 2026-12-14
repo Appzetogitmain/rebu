@@ -26,7 +26,9 @@ const hostSchema = new Schema(
     level: { type: Number, default: 1 },
     levelOverride: { type: Number, default: null },
     rates: { video: { type: Number, default: 40 }, voice: { type: Number, default: 20 } },
-    online: { type: Boolean, default: false },
+    online: { type: Boolean, default: false }, // = available.video || available.voice
+    // The host's two switches: which call types users can start with her.
+    available: { video: { type: Boolean, default: true }, voice: { type: Boolean, default: true } },
     busy: { type: Boolean, default: false }, // true when all call slots are taken
     calls: { type: Number, default: 0 }, // ringing + connected calls right now
     agencyId: { type: Schema.Types.ObjectId, ref: 'Agency', default: null },
@@ -124,6 +126,8 @@ userSchema.methods.toPublic = function () {
           category: hostCategoryOf(h.levelOverride || h.level),
           rates: h.rates,
           online: h.online && !h.busy,
+          // Call types she is taking right now (both false while offline).
+          available: { video: !!h.online && h.available?.video !== false, voice: !!h.online && h.available?.voice !== false },
           busy: h.busy,
           rating: h.rating,
           languages: h.languages,

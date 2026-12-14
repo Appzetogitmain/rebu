@@ -211,7 +211,8 @@ hostRoutes.patch(
   ah(async (req, res) => {
     const patch = parse(
       z.object({
-        online: z.boolean().optional(),
+        online: z.boolean().optional(), // older apps: one switch for both call types
+        available: z.object({ video: z.boolean().optional(), voice: z.boolean().optional() }).optional(),
         rates: z.object({ video: z.number().int().optional(), voice: z.number().int().optional() }).optional(),
         bio: z.string().trim().max(300).optional(),
         languages: z.array(z.string().trim().min(2).max(20)).min(1).max(6).optional(),
@@ -224,7 +225,13 @@ hostRoutes.patch(
       if (patch.rates.video !== undefined) h.rates.video = patch.rates.video
       if (patch.rates.voice !== undefined) h.rates.voice = patch.rates.voice
     }
-    if (patch.online !== undefined) h.online = patch.online
+    // online is always "available for at least one call type".
+    if (patch.online !== undefined) h.available = { video: patch.online, voice: patch.online }
+    if (patch.available) {
+      const cur = { video: h.online && h.available?.video !== false, voice: h.online && h.available?.voice !== false }
+      h.available = { ...cur, ...patch.available }
+    }
+    if (patch.online !== undefined || patch.available) h.online = !!(h.available.video || h.available.voice)
     if (patch.bio !== undefined) h.bio = patch.bio
     if (patch.languages) h.languages = patch.languages
     await req.user.save()
