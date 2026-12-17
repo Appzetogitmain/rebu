@@ -18,6 +18,7 @@ import {
   Shirt,
   Shield,
   TrendingUp,
+  LayoutGrid,
 } from 'lucide-react-native';
 import { colors, fonts, radius, spacing } from '../../theme';
 import { useApp } from '../../context/AppContext';
@@ -188,6 +189,12 @@ export default function MyProfileScreen({ navigation }) {
       {isHost ? (
         <Card padded={false} style={styles.section}>
           <CallAvailability compact style={styles.availInCard} />
+          <ListRow
+            icon={LayoutGrid}
+            title="Host Dashboard"
+            subtitle="Profile, calls, wallet, payouts, rules: everything in one place"
+            onPress={() => navigation.navigate('HostDash')}
+          />
           <ListRow
             icon={TrendingUp}
             title="Host Center"

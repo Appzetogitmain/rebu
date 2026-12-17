@@ -8,6 +8,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AudioLines,
+  LayoutGrid,
   MessageCircleMore,
   Search,
   ThumbsUp,
@@ -23,6 +24,7 @@ const TABS = {
   SearchTab: { label: 'Search', icon: Search, fill: false },
   AudioRooms: { label: 'Audio', icon: AudioLines, fill: false },
   Chats: { label: 'Chat', icon: MessageCircleMore, fill: true },
+  HostMenu: { label: 'Menu', icon: LayoutGrid, fill: false }, // hosts only: Host Dashboard
 };
 const LINE_W = 28;
 

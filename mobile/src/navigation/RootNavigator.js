@@ -17,6 +17,35 @@ import TabBar from './TabBar';
 import { FrameContext } from './headerSlots';
 import { StackHeader } from '../components/Header';
 import { TabTopBarRight, TopBarView } from '../components/Live';
+import HostHubScreen from '../screens/hostdash/HostDashboardScreen';
+import {
+  DashProfileScreen,
+  DashAudioScreen,
+  DashVideoScreen,
+  DashLiveScreen,
+  DashGiftsScreen,
+} from '../screens/hostdash/SectionsA';
+import {
+  DashWalletScreen,
+  DashTransactionsScreen,
+  DashWithdrawalsScreen,
+  DashAgencyScreen,
+  DashRankingScreen,
+} from '../screens/hostdash/SectionsB';
+import {
+  DashNotificationsScreen,
+  DashHelpScreen,
+  DashSettingsScreen,
+  DashStatusScreen,
+  DashPerformanceScreen,
+} from '../screens/hostdash/SectionsC';
+import {
+  DashChatScreen,
+  DashAvailabilityScreen,
+  DashReferralScreen,
+  DashRulesScreen,
+  DashHostIdScreen,
+} from '../screens/hostdash/SectionsD';
 
 import WelcomeScreen from '../screens/auth/WelcomeScreen';
 import PhoneLoginScreen from '../screens/auth/PhoneLoginScreen';
@@ -128,7 +157,10 @@ function MainTabs() {
 
 const renderTabBar = props => <TabBar {...props} />;
 
+const HostMenuTab = () => <HostHubScreen inTab />;
+
 function MainPager({ onFocus }) {
+  const { isHost } = useApp();
   return (
     // Pager-style tabs: swipe left/right between pages.
     <Tab.Navigator
@@ -147,6 +179,7 @@ function MainPager({ onFocus }) {
       <Tab.Screen name="SearchTab" component={SearchTab} />
       <Tab.Screen name="AudioRooms" component={AudioRoomsTab} />
       <Tab.Screen name="Chats" component={ChatListScreen} />
+      {isHost ? <Tab.Screen name="HostMenu" component={HostMenuTab} /> : null}
     </Tab.Navigator>
   );
 }
@@ -441,6 +474,28 @@ export default function RootNavigator() {
               component={HostCenterScreen}
               options={withHeader}
             />
+            {/* Host Dashboard: the hub (also the hosts' Menu tab) and its 20 sections */}
+            <Stack.Screen name="HostDash" component={HostHubScreen} options={withHeader} />
+            <Stack.Screen name="DashProfile" component={DashProfileScreen} options={withHeader} />
+            <Stack.Screen name="DashAudio" component={DashAudioScreen} options={withHeader} />
+            <Stack.Screen name="DashVideo" component={DashVideoScreen} options={withHeader} />
+            <Stack.Screen name="DashLive" component={DashLiveScreen} options={withHeader} />
+            <Stack.Screen name="DashGifts" component={DashGiftsScreen} options={withHeader} />
+            <Stack.Screen name="DashWallet" component={DashWalletScreen} options={withHeader} />
+            <Stack.Screen name="DashTransactions" component={DashTransactionsScreen} options={withHeader} />
+            <Stack.Screen name="DashWithdrawals" component={DashWithdrawalsScreen} options={withHeader} />
+            <Stack.Screen name="DashAgency" component={DashAgencyScreen} options={withHeader} />
+            <Stack.Screen name="DashRanking" component={DashRankingScreen} options={withHeader} />
+            <Stack.Screen name="DashNotifications" component={DashNotificationsScreen} options={withHeader} />
+            <Stack.Screen name="DashHelp" component={DashHelpScreen} options={withHeader} />
+            <Stack.Screen name="DashSettings" component={DashSettingsScreen} options={withHeader} />
+            <Stack.Screen name="DashStatus" component={DashStatusScreen} options={withHeader} />
+            <Stack.Screen name="DashPerformance" component={DashPerformanceScreen} options={withHeader} />
+            <Stack.Screen name="DashChat" component={DashChatScreen} options={withHeader} />
+            <Stack.Screen name="DashAvailability" component={DashAvailabilityScreen} options={withHeader} />
+            <Stack.Screen name="DashReferral" component={DashReferralScreen} options={withHeader} />
+            <Stack.Screen name="DashRules" component={DashRulesScreen} options={withHeader} />
+            <Stack.Screen name="DashHostId" component={DashHostIdScreen} options={withHeader} />
             <Stack.Screen
               name="GoLive"
               component={GoLiveScreen}
