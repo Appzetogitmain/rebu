@@ -41,6 +41,23 @@ const inviteSchema = new Schema(
 )
 export const HostInvite = mongoose.model('HostInvite', inviteSchema)
 
+// A host's change to her public profile (name, photos, bio), waiting for an admin.
+const profileEditSchema = new Schema(
+  {
+    host: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    name: String,
+    photos: [String],
+    bio: String,
+    before: { name: String, photos: [String], bio: String },
+    status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending', index: true },
+    reason: String,
+    reviewedBy: String,
+    reviewedAt: Date,
+  },
+  { timestamps: true },
+)
+export const HostProfileEdit = mongoose.model('HostProfileEdit', profileEditSchema)
+
 const applicationSchema = new Schema(
   {
     user: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },

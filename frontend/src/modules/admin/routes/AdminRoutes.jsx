@@ -13,6 +13,7 @@ import UserDetailPage from '../pages/users/UserDetailPage'
 import HostsPage from '../pages/hosts/HostsPage'
 import HostDetailPage from '../pages/hosts/HostDetailPage'
 import TargetsPage from '../pages/hosts/TargetsPage'
+import PerformancePage from '../pages/hosts/PerformancePage'
 import ApplicationsPage from '../pages/hosts/ApplicationsPage'
 import ApplicationReviewPage from '../pages/hosts/ApplicationReviewPage'
 import AgenciesPage from '../pages/hosts/AgenciesPage'
@@ -106,6 +107,7 @@ export default function AdminRoutes() {
         <Route path="users/:id" element={g('users', <UserDetailPage />)} />
         <Route path="hosts" element={g('hosts', <HostsPage />)} />
         <Route path="hosts/:id" element={g('hosts', <HostDetailPage />)} />
+        <Route path="host-performance" element={g('host_performance', <PerformancePage />)} />
         <Route path="host-targets" element={g('host_targets', <TargetsPage />)} />
         <Route path="host-targets/:id" element={g('host_targets', <TargetsPage />)} />
         <Route path="host-applications" element={g('applications', <ApplicationsPage />)} />

@@ -7,6 +7,7 @@ import { requireHost } from '../../core/auth.js'
 import { User, hostCategoryOf } from '../users/user.model.js'
 import { hostTargetRoutes } from './targets.js'
 import { dashRoutes } from './dashboard.routes.js'
+import { submitProfileEdit } from './profileEdits.js'
 import { Live } from '../lives/live.model.js'
 import { Agency, HostApplication, PayoutMethod } from './hosts.models.js'
 import { Dispute, Earning, Withdrawal } from '../earnings/earnings.models.js'
@@ -228,16 +229,22 @@ hostRoutes.patch(
       if (patch.rates.voice !== undefined) h.rates.voice = patch.rates.voice
     }
     // online is always "available for at least one call type".
-    if (patch.online !== undefined) h.available = { video: patch.online, voice: patch.online }
+    if (patch.online !== undefined) h.available = { video: patch.online && !h.adminOff?.video, voice: patch.online && !h.adminOff?.voice }
     if (patch.available) {
+      for (const t of ['video', 'voice']) {
+        if (patch.available[t] && h.adminOff?.[t]) {
+          throw new ApiError(403, 'disabled_by_admin', `${t === 'video' ? 'Video' : 'Audio'} calls were turned off for your account by REBU.${h.adminOffReason ? ` Reason: ${h.adminOffReason}` : ''}`)
+        }
+      }
       const cur = { video: h.online && h.available?.video !== false, voice: h.online && h.available?.voice !== false }
       h.available = { ...cur, ...patch.available }
     }
     if (patch.online !== undefined || patch.available) h.online = !!(h.available.video || h.available.voice)
-    if (patch.bio !== undefined) h.bio = patch.bio
+    let profileEdit = null
+    if (patch.bio !== undefined) profileEdit = await submitProfileEdit(req.user, { bio: patch.bio })
     if (patch.languages) h.languages = patch.languages
     await req.user.save()
-    res.json({ host: h.toObject(), user: req.user.toPublic() })
+    res.json({ host: h.toObject(), user: req.user.toPublic(), profileEdit })
   }),
 )
 

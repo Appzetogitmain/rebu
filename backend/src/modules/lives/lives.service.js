@@ -180,6 +180,9 @@ export async function startLive(owner, { mode, title, cover, ticket, allowGuests
   if (getConfig().settings.hostApply.liveWomenOnly && owner.gender === 'Male') {
     throw new ApiError(403, 'women_only_live', isRoom(mode) ? 'Creating rooms is available to women only.' : 'Going live is available to women only.')
   }
+  if (owner.host?.adminOff?.live) {
+    throw new ApiError(403, 'live_disabled', 'Live streaming and rooms are turned off for your account by REBU. Contact support if you think this is a mistake.')
+  }
   if (mode === 'premium') {
     if (!features.premiumLive) throw forbidden('Premium lives are turned off right now.')
     if (!owner.host?.approved || owner.host.status !== 'active') throw forbidden('Only approved hosts can start a premium live.')

@@ -101,7 +101,7 @@ export async function startCall(caller, { hostId, type, random = false }) {
   }
   if (!host.host.online || host.host.dnd) throw conflict('This host is offline right now.', 'host_offline')
   if (host.host.busyMode) throw conflict('This host is busy right now. Try again in a bit.', 'host_busy')
-  if (host.host.available?.[type] === false) {
+  if (host.host.available?.[type] === false || host.host.adminOff?.[type]) {
     throw conflict(`${host.host.displayName || host.name || 'This host'} isn’t taking ${type === 'voice' ? 'audio' : 'video'} calls right now.`, 'type_unavailable')
   }
   if ((host.host.calls || 0) >= maxCalls()) throw conflict('This host is on another call. Try again in a bit.', 'host_busy')
@@ -117,7 +117,7 @@ export async function startCall(caller, { hostId, type, random = false }) {
 
   // Claim a call slot atomically; parallel callers can't overfill the host.
   const claim = await User.updateOne(
-    { _id: host._id, status: 'active', 'host.approved': true, 'host.status': 'active', 'host.online': true, [`host.available.${type}`]: { $ne: false }, $expr: { $lt: [callsNow, maxCalls()] } },
+    { _id: host._id, status: 'active', 'host.approved': true, 'host.status': 'active', 'host.online': true, [`host.available.${type}`]: { $ne: false }, [`host.adminOff.${type}`]: { $ne: true }, $expr: { $lt: [callsNow, maxCalls()] } },
     [
       { $set: { 'host.calls': { $add: [callsNow, 1] } } },
       { $set: { 'host.busy': { $gte: ['$host.calls', maxCalls()] } } },
@@ -167,7 +167,7 @@ export async function startRandomCall(caller, type) {
     'host.dnd': { $ne: true },
     blocked: { $ne: caller._id },
   }
-  const affordable = { ...base, [`host.available.${type}`]: { $ne: false }, [`host.rates.${type}`]: { $gt: 0, $lte: caller.coins } }
+  const affordable = { ...base, [`host.available.${type}`]: { $ne: false }, [`host.adminOff.${type}`]: { $ne: true }, [`host.rates.${type}`]: { $gt: 0, $lte: caller.coins } }
   const sample = (match, size) => User.aggregate([{ $match: match }, { $sample: { size } }, { $project: { _id: 1 } }])
   const fresh = await sample({ ...affordable, _id: { $nin: [...exclude, ...recent] } }, 5)
   const any = fresh.length < 5 ? await sample({ ...affordable, _id: { $nin: exclude } }, 5) : []

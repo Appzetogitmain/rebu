@@ -5,7 +5,7 @@ import { Admin } from '../admins/admin.model.js'
 import { User } from '../users/user.model.js'
 import { CoinTxn, Payment } from '../wallet/wallet.models.js'
 import { Dispute, Earning, Withdrawal } from '../earnings/earnings.models.js'
-import { HostApplication } from '../hosts/hosts.models.js'
+import { HostApplication, HostProfileEdit } from '../hosts/hosts.models.js'
 import { Report, SupportTicket } from '../reports/reports.models.js'
 import { DAY, dayExpr, dayKeys, istDayStart, optModel, round2, TZ, withId, whoMap } from './admin.util.js'
 
@@ -148,14 +148,15 @@ badgesAdmin.get(
     const a = req.admin
     const Live = optModel('Live')
     const when = (page, q) => (a.can(page) ? q : null)
-    const [pendingApplications, withdrawalsRequested, openReports, openDisputes, openTickets, liveNow] = await Promise.all([
+    const [pendingApplications, pendingEdits, withdrawalsRequested, openReports, openDisputes, openTickets, liveNow] = await Promise.all([
       when('applications', HostApplication.countDocuments({ status: 'pending' })),
+      when('applications', HostProfileEdit.countDocuments({ status: 'pending' })),
       when('withdrawals', Withdrawal.countDocuments({ status: 'requested' })),
       when('reports', Report.countDocuments({ status: 'open' })),
       when('disputes', Dispute.countDocuments({ status: 'open' })),
       when('support', SupportTicket.countDocuments({ status: 'open' })),
       when('lives', Live ? Live.countDocuments({ status: 'live' }) : 0),
     ])
-    res.json({ pendingApplications, withdrawalsRequested, openReports, openDisputes, openTickets, liveNow })
+    res.json({ pendingApplications, pendingEdits, withdrawalsRequested, openReports, openDisputes, openTickets, liveNow })
   }),
 )

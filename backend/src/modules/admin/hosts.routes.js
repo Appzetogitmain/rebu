@@ -13,6 +13,7 @@ import { adjustEarnings, hostBalance, levelForGifts } from '../wallet/economy.se
 import { registerHost } from '../hosts/hosts.service.js'
 import { getConfig } from '../config/config.service.js'
 import { Report } from '../reports/reports.models.js'
+import { controlsOf } from './hostControl.routes.js'
 import { applyStatus, balancesFor, oid, optModel, round2, rx, sorting, statusBody, statusText, withId, whoMap } from './admin.util.js'
 
 export const hostsAdmin = Router()
@@ -58,6 +59,7 @@ function hostRow(u, bal) {
   const h = u.host || {}
   return {
     id: String(u._id),
+    hostId: String(u._id).slice(-6).toUpperCase(),
     name: h.displayName || u.name,
     phone: u.phone,
     avatar: h.photos?.[0] || u.photos?.[0] || null,
@@ -78,6 +80,8 @@ function hostRow(u, bal) {
     statusReason: u.statusReason || '',
     online: !!h.online,
     busy: !!h.busy,
+    // What users can call her for right now (her own switches and REBU locks).
+    callTypes: { video: !!h.online && h.available?.video !== false && !h.adminOff?.video, voice: !!h.online && h.available?.voice !== false && !h.adminOff?.voice },
     rating: h.rating,
     ratingCount: h.ratingCount,
     agencyId: h.agencyId ? String(h.agencyId) : null,
@@ -108,7 +112,17 @@ hostsAdmin.get(
     }
     if (q.q) {
       const r = rx(q.q)
-      and.push({ $or: [{ name: r }, { 'host.displayName': r }, { phone: r }, ...(/^[a-f\d]{24}$/i.test(q.q.trim()) ? [{ _id: q.q.trim() }] : [])] })
+      const code = q.q.trim()
+      and.push({
+        $or: [
+          { name: r },
+          { 'host.displayName': r },
+          { phone: r },
+          ...(/^[a-f\d]{24}$/i.test(code) ? [{ _id: code }] : []),
+          // Host ID = last 6 characters of the account ID (shown in the app and on her QR code).
+          ...(/^[a-f\d]{6}$/i.test(code) ? [{ $expr: { $regexMatch: { input: { $toString: '$_id' }, regex: code + '$', options: 'i' } } }] : []),
+        ],
+      })
     }
     if (and.length) f.$and = and
     const sort = sorting(q, { name: 'host.displayName', joined: 'host.approvedAt', minutes: 'host.callMinutes', rating: 'host.rating', level: 'host.level' }, { 'host.approvedAt': -1 })
@@ -220,6 +234,9 @@ hostsAdmin.get(
       host: {
         ...hostRow(u, balance),
         notes: u.notes || '',
+        controls: controlsOf(u.host),
+        warnings: (u.host.warnings || []).slice().reverse(),
+        profileEdit: u.host.edit?.status ? { status: u.host.edit.status, reason: u.host.edit.reason || '', at: u.host.edit.at } : null,
         answerRate: rang ? Math.round((answered / rang) * 100) : null,
         followers: u.followersCount || 0,
         ...ident,

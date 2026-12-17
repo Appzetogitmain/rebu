@@ -56,6 +56,18 @@ const hostSchema = new Schema(
       lastState: String, // 'in' | 'out' — last window the sweep applied, so manual changes stick until the next boundary
     },
     autoOfflineMins: { type: Number, default: 0 }, // go offline when the app has been closed this long (0 = never)
+    // Admin controls (Admin → Hosts → host page). Locks override her own switches.
+    adminOff: {
+      video: { type: Boolean, default: false },
+      voice: { type: Boolean, default: false },
+      live: { type: Boolean, default: false },
+    },
+    adminOffReason: String,
+    commissionPct: { type: Number, default: null, min: 0, max: 90 }, // per-host REBU commission (null = normal rules)
+    rankHidden: { type: Boolean, default: false }, // left out of rankings (tests, fraud checks)
+    warnings: [{ message: String, by: String, at: Date }], // admin warnings, shown in her Account status
+    // Profile edit approval: her last name/photo/bio change waiting for (or refused by) REBU.
+    edit: { status: { type: String, enum: ['pending', 'rejected', null], default: null }, reason: String, at: Date },
     languages: [String],
     bio: String,
   },
@@ -156,7 +168,10 @@ userSchema.methods.toPublic = function () {
           rates: h.rates,
           online: h.online && !h.busy && !h.busyMode && !h.dnd,
           // Call types she is taking right now (both false while offline or on Do Not Disturb).
-          available: { video: !!h.online && !h.dnd && h.available?.video !== false, voice: !!h.online && !h.dnd && h.available?.voice !== false },
+          available: {
+            video: !!h.online && !h.dnd && h.available?.video !== false && !h.adminOff?.video,
+            voice: !!h.online && !h.dnd && h.available?.voice !== false && !h.adminOff?.voice,
+          },
           busy: !!(h.busy || h.busyMode),
           liveOn: h.liveOn !== false,
           rating: h.rating,

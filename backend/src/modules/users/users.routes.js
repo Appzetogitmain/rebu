@@ -6,6 +6,7 @@ import { User } from './user.model.js'
 import { CoinTxn } from '../wallet/wallet.models.js'
 import { checkContent } from '../chat/chat.service.js'
 import { notify } from '../notifications/notifications.js'
+import { submitProfileEdit } from '../hosts/profileEdits.js'
 
 export const meRoutes = Router()
 
@@ -33,10 +34,12 @@ meRoutes.patch(
       const age = (Date.now() - patch.dob.getTime()) / (365.25 * 864e5)
       if (age < 18) throw badRequest('You must be 18 or older to use REBU.')
     }
+    // Hosts: public name / photos / bio changes go to admin approval (or apply, if approval is off).
+    const profileEdit = await submitProfileEdit(req.user, { name: patch.name, photos: patch.photos, bio: patch.bio })
     Object.assign(req.user, patch)
     if (req.user.name && req.user.gender && req.user.dob) req.user.profileDone = true
     await req.user.save()
-    res.json({ user: req.user.toSelf() })
+    res.json({ user: req.user.toSelf(), profileEdit })
   }),
 )
 

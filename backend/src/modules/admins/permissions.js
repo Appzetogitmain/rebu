@@ -5,6 +5,7 @@ export const PAGES = {
   users: 'Users',
   hosts: 'Hosts',
   host_targets: 'Host targets',
+  host_performance: 'Host performance & ranking',
   applications: 'Host applications',
   agencies: 'Agencies',
   calls: 'Calls',
@@ -45,13 +46,13 @@ export const STARTER_ROLES = [
     key: 'moderator',
     name: 'Moderator',
     description: 'Looks after people and content: users, hosts, applications, activity, reports and support.',
-    pages: ['dashboard', 'users', 'hosts', 'host_targets', 'applications', 'agencies', 'calls', 'lives', 'moments', 'reports', 'support', 'banners', 'notifications', 'pages'],
+    pages: ['dashboard', 'users', 'hosts', 'host_targets', 'host_performance', 'applications', 'agencies', 'calls', 'lives', 'moments', 'reports', 'support', 'banners', 'notifications', 'pages'],
   },
   {
     key: 'finance',
     name: 'Finance',
     description: 'Handles money: revenue, payments, withdrawals, disputes and prices.',
-    pages: ['dashboard', 'users', 'hosts', 'host_targets', 'agencies', 'revenue', 'transactions', 'withdrawals', 'disputes', 'economy', 'coin_packs', 'gifts', 'host_levels', 'frames', 'vip', 'store'],
+    pages: ['dashboard', 'users', 'hosts', 'host_targets', 'host_performance', 'agencies', 'revenue', 'transactions', 'withdrawals', 'disputes', 'economy', 'coin_packs', 'gifts', 'host_levels', 'frames', 'vip', 'store'],
   },
   {
     key: 'support',

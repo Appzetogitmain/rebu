@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { CheckCircle2, Clock, Hourglass, Link2, Percent } from 'lucide-react'
 import { serverTable, useAdminEvent, useApi, usePaging } from '../../hooks/useApi'
 import { Badge, Button, Card, DataTable, Empty, PageHeader, SearchInput, Stat, Status, Tabs, Who } from '../../components/ui'
 import { InviteModal, LinksTable } from './HostLinks'
+import HostEdits from './HostEdits'
+import { useStore } from '../../hooks/useStore'
 import { ago, dateTime, ms } from '../../utils/format'
 
 const DAY = 86400000
@@ -28,7 +30,9 @@ function useDebounced(value, delay = 300) {
 
 export default function ApplicationsPage() {
   const navigate = useNavigate()
-  const [tab, setTab] = useState('pending')
+  const [params] = useSearchParams()
+  const { counts: badges } = useStore()
+  const [tab, setTab] = useState(() => (['pending', 'approved', 'rejected', 'links', 'edits'].includes(params.get('tab')) ? params.get('tab') : 'pending'))
   const [q, setQ] = useState('')
   const term = useDebounced(q.trim())
   // Captured once per visit so render stays pure.
@@ -38,7 +42,7 @@ export default function ApplicationsPage() {
   const [linksKey, setLinksKey] = useState(0)
   const agencies = useApi('/admin/agencies', { limit: 100 }).data?.items || []
 
-  const pg = usePaging({ status: tab === 'links' ? 'pending' : tab, q: term || undefined }, 20)
+  const pg = usePaging({ status: tab === 'links' || tab === 'edits' ? 'pending' : tab, q: term || undefined }, 20)
   const res = useApi('/admin/applications', pg.query)
   // A candidate sent her form from a registration link.
   useAdminEvent(['application:new'], () => {
@@ -135,7 +139,7 @@ export default function ApplicationsPage() {
     <>
       <PageHeader
         title="Host applications"
-        subtitle="Review new host sign-ups from the app and from WhatsApp registration links. Oldest pending applications are shown first."
+        subtitle="Review new host sign-ups from the app and from WhatsApp registration links, and hosts’ changes to their public profile. Oldest pending items are shown first."
         actions={
           <Button variant="primary" icon={Link2} onClick={() => setInviting(true)}>
             Send registration link
@@ -158,11 +162,14 @@ export default function ApplicationsPage() {
           { value: 'pending', label: 'Pending', count: counts.pending },
           { value: 'approved', label: 'Approved', count: counts.approved },
           { value: 'rejected', label: 'Rejected', count: counts.rejected },
+          { value: 'edits', label: 'Profile edits', count: badges?.pendingEdits },
           { value: 'links', label: 'Registration links' },
         ]}
       />
 
-      {tab === 'links' ? (
+      {tab === 'edits' ? (
+        <HostEdits />
+      ) : tab === 'links' ? (
         <LinksTable reloadKey={linksKey} onOpenApplication={id => navigate(`/admin/host-applications/${id}`)} />
       ) : (
       <Card padded={false}>

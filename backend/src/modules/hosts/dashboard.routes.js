@@ -91,8 +91,10 @@ dashRoutes.get(
       incomeBy(u._id, rangeOf({ range: 'today' })),
     ])
     const calls = Object.fromEntries(callCounts.map(c => [c._id, c.n]))
-    const warnings = lives
-      .flatMap(l => (l.warnings || []).map(w => ({ message: w.message, by: w.by, at: w.at || w.ts, where: `Live: ${l.title}` })))
+    const warnings = [
+      ...lives.flatMap(l => (l.warnings || []).map(w => ({ message: w.message, by: w.by, at: w.at || w.ts, where: `Live: ${l.title}` }))),
+      ...(h.warnings || []).map(w => ({ message: w.message, by: w.by, at: w.at, where: 'From the REBU team' })),
+    ]
       .sort((a, b) => new Date(b.at) - new Date(a.at))
     const suspended = h.status !== 'active' || u.status !== 'active'
     res.json({
@@ -131,7 +133,9 @@ dashRoutes.get(
         reason: u.statusReason || null,
         suspendedUntil: u.suspendedUntil || null,
         warnings,
+        disabled: { audio: !!h.adminOff?.voice, video: !!h.adminOff?.video, live: !!h.adminOff?.live, reason: h.adminOffReason || null },
       },
+      profileEdit: h.edit?.status ? { status: h.edit.status, reason: h.edit.reason || null, at: h.edit.at } : null,
       balance,
       today,
     })
@@ -433,61 +437,60 @@ dashRoutes.get(
 )
 
 // ---- 15  Performance report ------------------------------------------------------------
-dashRoutes.get(
-  '/performance',
-  ah(async (req, res) => {
-    const period = ['day', 'week', 'month'].includes(req.query.period) ? req.query.period : 'week'
-    const days = period === 'day' ? 1 : period === 'week' ? 7 : 30
-    const from = istDayStart(days - 1)
-    const id = req.user._id
-    const dayExpr = d => ({ $dateToString: { format: '%Y-%m-%d', date: d, timezone: '+05:30' } })
-    const [callDays, earnDays, lives, reviews] = await Promise.all([
-      Call.aggregate([
-        { $match: { host: id, createdAt: { $gte: from }, duration: { $gt: 0 } } },
-        { $group: { _id: { d: dayExpr('$createdAt'), t: '$type' }, n: { $sum: 1 }, minutes: { $sum: '$minutes' } } },
-      ]),
-      Earning.aggregate([
-        { $match: { host: id, createdAt: { $gte: from }, status: { $ne: 'reversed' } } },
-        { $group: { _id: dayExpr('$createdAt'), net: { $sum: '$net' }, gifts: { $sum: { $cond: [{ $eq: ['$source', 'gift'] }, 1, 0] } } } },
-      ]),
-      Live.find({ owner: id, startedAt: { $gte: from } }, { startedAt: 1, endedAt: 1 }).lean(),
-      Call.find({ host: id, rating: { $gt: 0 } }, { rating: 1, createdAt: 1, caller: 1, type: 1 }).sort({ createdAt: -1 }).limit(10).populate('caller', 'name').lean(),
-    ])
-    const series = Array.from({ length: days }, (_, i) => {
-      const date = istDayKey(istDayStart(days - 1 - i))
-      const c = t => callDays.find(x => x._id.d === date && x._id.t === t)
-      const e = earnDays.find(x => x._id === date)
-      const ls = lives.filter(l => istDayKey(l.startedAt) === date)
-      return {
-        date,
-        audioCalls: c('voice')?.n || 0,
-        videoCalls: c('video')?.n || 0,
-        minutes: (c('voice')?.minutes || 0) + (c('video')?.minutes || 0),
-        lives: ls.length,
-        liveMinutes: Math.round(ls.reduce((n, l) => n + ((l.endedAt ? new Date(l.endedAt) : new Date()) - new Date(l.startedAt)) / 60000, 0)),
-        gifts: e?.gifts || 0,
-        earnings: r2(e?.net),
-      }
-    })
-    const sum = k => series.reduce((n, d) => n + d[k], 0)
-    res.json({
-      period,
-      totals: {
-        audioCalls: sum('audioCalls'),
-        videoCalls: sum('videoCalls'),
-        minutes: sum('minutes'),
-        lives: sum('lives'),
-        liveHours: r2(sum('liveMinutes') / 60),
-        gifts: sum('gifts'),
-        earnings: r2(sum('earnings')),
-      },
-      rating: r2(req.user.host.rating ?? 5),
-      ratingCount: req.user.host.ratingCount || 0,
-      reviews: reviews.map(r => ({ rating: r.rating, from: r.caller?.name || 'User', type: r.type, at: r.createdAt })),
-      series,
-    })
-  }),
-)
+/** Daily / weekly / monthly report for one host (also used by Admin → host page). */
+export async function performanceOf(hostUser, periodIn) {
+  const period = ['day', 'week', 'month'].includes(periodIn) ? periodIn : 'week'
+  const days = period === 'day' ? 1 : period === 'week' ? 7 : 30
+  const from = istDayStart(days - 1)
+  const id = hostUser._id
+  const dayExpr = d => ({ $dateToString: { format: '%Y-%m-%d', date: d, timezone: '+05:30' } })
+  const [callDays, earnDays, lives, reviews] = await Promise.all([
+    Call.aggregate([
+      { $match: { host: id, createdAt: { $gte: from }, duration: { $gt: 0 } } },
+      { $group: { _id: { d: dayExpr('$createdAt'), t: '$type' }, n: { $sum: 1 }, minutes: { $sum: '$minutes' } } },
+    ]),
+    Earning.aggregate([
+      { $match: { host: id, createdAt: { $gte: from }, status: { $ne: 'reversed' } } },
+      { $group: { _id: dayExpr('$createdAt'), net: { $sum: '$net' }, gifts: { $sum: { $cond: [{ $eq: ['$source', 'gift'] }, 1, 0] } } } },
+    ]),
+    Live.find({ owner: id, startedAt: { $gte: from } }, { startedAt: 1, endedAt: 1 }).lean(),
+    Call.find({ host: id, rating: { $gt: 0 } }, { rating: 1, createdAt: 1, caller: 1, type: 1 }).sort({ createdAt: -1 }).limit(10).populate('caller', 'name').lean(),
+  ])
+  const series = Array.from({ length: days }, (_, i) => {
+    const date = istDayKey(istDayStart(days - 1 - i))
+    const c = t => callDays.find(x => x._id.d === date && x._id.t === t)
+    const e = earnDays.find(x => x._id === date)
+    const ls = lives.filter(l => istDayKey(l.startedAt) === date)
+    return {
+      date,
+      audioCalls: c('voice')?.n || 0,
+      videoCalls: c('video')?.n || 0,
+      minutes: (c('voice')?.minutes || 0) + (c('video')?.minutes || 0),
+      lives: ls.length,
+      liveMinutes: Math.round(ls.reduce((n, l) => n + ((l.endedAt ? new Date(l.endedAt) : new Date()) - new Date(l.startedAt)) / 60000, 0)),
+      gifts: e?.gifts || 0,
+      earnings: r2(e?.net),
+    }
+  })
+  const sum = k => series.reduce((n, d) => n + d[k], 0)
+  return {
+    period,
+    totals: {
+      audioCalls: sum('audioCalls'),
+      videoCalls: sum('videoCalls'),
+      minutes: sum('minutes'),
+      lives: sum('lives'),
+      liveHours: r2(sum('liveMinutes') / 60),
+      gifts: sum('gifts'),
+      earnings: r2(sum('earnings')),
+    },
+    rating: r2(hostUser.host.rating ?? 5),
+    ratingCount: hostUser.host.ratingCount || 0,
+    reviews: reviews.map(r => ({ rating: r.rating, from: r.caller?.name || 'User', type: r.type, at: r.createdAt })),
+    series,
+  }
+}
+dashRoutes.get('/performance', ah(async (req, res) => res.json(await performanceOf(req.user, req.query.period))))
 
 // ---- 10  Ranking, badges, rewards --------------------------------------------------------
 const BADGES = [
@@ -502,9 +505,11 @@ const BADGES = [
   { key: 'rated', title: 'Top rated', desc: 'Keep a 4.8★ rating over 20 rated calls', metric: 'rating', goal: 1 },
 ]
 
+export const hiddenHosts = () => User.distinct('_id', { 'host.rankHidden': true })
 async function rankIn(hostId, from) {
+  const hidden = await hiddenHosts()
   const rows = await Earning.aggregate([
-    { $match: { createdAt: { $gte: from }, source: { $in: ['video', 'voice', 'chat', 'gift', 'ticket'] }, status: { $ne: 'reversed' } } },
+    { $match: { createdAt: { $gte: from }, host: { $nin: hidden }, source: { $in: ['video', 'voice', 'chat', 'gift', 'ticket'] }, status: { $ne: 'reversed' } } },
     { $group: { _id: '$host', coins: { $sum: '$coins' } } },
     { $sort: { coins: -1 } },
   ])
@@ -553,6 +558,7 @@ dashRoutes.get(
 // ---- 17  Availability & working schedule ---------------------------------------------------
 const hhmm = z.union([z.literal(''), z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM')])
 const availOut = h => ({
+  disabled: { video: !!h.adminOff?.video, voice: !!h.adminOff?.voice, live: !!h.adminOff?.live, reason: h.adminOffReason || null },
   online: !!h.online,
   video: !!h.online && h.available?.video !== false,
   voice: !!h.online && h.available?.voice !== false,

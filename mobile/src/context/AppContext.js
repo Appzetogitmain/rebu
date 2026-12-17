@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { AppState, Platform } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ME } from '../data/mock';
 import {
@@ -169,7 +169,11 @@ export function AppProvider({ children }) {
     setHostAvail({ video: on, voice: on });
     patch('/host/me', { available: { video: on, voice: on } })
       .then(r => r?.host && setHostAvail(availFrom(r.host)))
-      .catch(() => setHostAvail(before));
+      .catch(e => {
+        setHostAvail(before);
+        if (e?.code === 'disabled_by_admin')
+          Alert.alert('Turned off by REBU', e.message);
+      });
   }, []);
   // One call type on/off: "Available for audio calls" / "Available for video calls".
   const setHostAvailable = useCallback((type, on) => {
@@ -177,7 +181,11 @@ export function AppProvider({ children }) {
     setHostAvail(a => ({ ...a, [type]: on }));
     patch('/host/me', { available: { [type]: on } })
       .then(r => r?.host && setHostAvail(availFrom(r.host)))
-      .catch(() => setHostAvail(before));
+      .catch(e => {
+        setHostAvail(before);
+        if (e?.code === 'disabled_by_admin')
+          Alert.alert('Turned off by REBU', e.message);
+      });
   }, []);
 
   // ---- Device preferences ---------------------------------------------------
@@ -468,9 +476,11 @@ export function AppProvider({ children }) {
         chatTimer = setTimeout(refreshChatUnread, 600);
       }),
       // Server changed her availability (working hours, auto-offline, admin).
-      onSocket('host:availability', p =>
-        setHostAvail({ video: !!p?.available?.video, voice: !!p?.available?.voice }),
-      ),
+      onSocket('host:availability', p => {
+        setHostAvail({ video: !!p?.available?.video, voice: !!p?.available?.voice });
+        // REBU changed what she's allowed to do: pick up the new locks.
+        if (p?.reason === 'admin') refreshMe().catch(() => {});
+      }),
       onSocket('host:application', () => {
         refreshMe().catch(() => {});
         refreshHostApp();

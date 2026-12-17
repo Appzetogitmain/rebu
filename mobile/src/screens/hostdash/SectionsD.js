@@ -155,9 +155,20 @@ export function DashAvailabilityScreen() {
           <Card title="Status">
             <Toggle
               title="Available for live streaming"
-              sub="Shows you can go live; turn off to hide from live invites"
-              value={a.liveOn}
-              onChange={v => flip('liveOn', v)}
+              sub={
+                a.disabled?.live
+                  ? `Turned off by REBU${a.disabled.reason ? `: ${a.disabled.reason}` : ''}`
+                  : 'Shows you can go live; turn off to hide from live invites'
+              }
+              value={a.liveOn && !a.disabled?.live}
+              onChange={v =>
+                a.disabled?.live
+                  ? Alert.alert(
+                      'Turned off by REBU',
+                      a.disabled.reason || 'Contact support to turn live streaming back on.',
+                    )
+                  : flip('liveOn', v)
+              }
             />
             <Toggle
               title="Busy mode"

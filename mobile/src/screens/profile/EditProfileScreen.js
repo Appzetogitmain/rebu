@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Dimensions, Image, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Dimensions, Image, Pressable, StyleSheet, View } from 'react-native';
 import { Briefcase, MapPin, Plus, User, X } from 'lucide-react-native';
 import { colors, radius, spacing } from '../../theme';
 import { INTERESTS } from '../../data/mock';
@@ -18,7 +18,10 @@ import PhotoSourceSheet from '../../components/PhotoSourceSheet';
 const SLOT_W = (Dimensions.get('window').width - spacing.md * 2 - 20) / 3;
 
 export default function EditProfileScreen({ navigation }) {
-  const { user, applyServerUser } = useApp();
+  const { user, applyServerUser, config } = useApp();
+  const host = user.server?.host?.approved ? user.server.host : null;
+  const needsApproval = !!host && config?.settings?.hostApply?.editApproval !== false;
+  const edit = host?.edit?.status ? host.edit : null;
   const [form, setForm] = useState({
     ...user,
     photos: user.server?.photos?.length ? user.photos : [],
@@ -52,7 +55,13 @@ export default function EditProfileScreen({ navigation }) {
         photos,
       });
       applyServerUser(r.user);
-      navigation.goBack();
+      if (r.profileEdit === 'pending')
+        Alert.alert(
+          'Sent for approval',
+          'REBU checks changes to your name, photos and bio. Users keep seeing your current profile until they’re approved.',
+          [{ text: 'OK', onPress: () => navigation.goBack() }],
+        );
+      else navigation.goBack();
     } catch (e) {
       setError(
         e.details?.length
@@ -88,6 +97,26 @@ export default function EditProfileScreen({ navigation }) {
     >
       <Header title="Edit profile" />
       <View style={styles.body}>
+        {edit?.status === 'pending' ? (
+          <View style={[styles.notice, styles.noticeWait]}>
+            <Txt variant="small" style={styles.noticeText}>
+              Your last changes are waiting for approval. Users see your
+              current profile until then.
+            </Txt>
+          </View>
+        ) : edit?.status === 'rejected' ? (
+          <View style={[styles.notice, styles.noticeBad]}>
+            <Txt variant="small" style={styles.noticeText}>
+              Your last changes weren’t approved
+              {edit.reason ? `: ${edit.reason}` : '.'}
+            </Txt>
+          </View>
+        ) : needsApproval ? (
+          <Txt variant="small" color={colors.textMuted} style={styles.hint}>
+            Changes to your name, photos and bio are checked by REBU before
+            users see them.
+          </Txt>
+        ) : null}
         <Txt variant="label" style={styles.label}>
           Photos ({form.photos.length}/6)
         </Txt>
@@ -182,6 +211,11 @@ export default function EditProfileScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   error: { marginBottom: 8 },
+  notice: { borderRadius: radius.md, padding: 12, marginBottom: 14 },
+  noticeWait: { backgroundColor: '#FFF6E0' },
+  noticeBad: { backgroundColor: '#FDECEC' },
+  noticeText: { color: colors.text },
+  hint: { marginBottom: 12 },
   body: { paddingHorizontal: spacing.md, paddingTop: 4 },
   label: { marginBottom: 10 },
   field: { marginBottom: 16 },

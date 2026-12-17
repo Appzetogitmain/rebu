@@ -72,7 +72,8 @@ extrasRoutes.get(
     const rows =
       f.type === 'hosts'
         ? await Earning.aggregate([
-            { $match: { createdAt: { $gte: since }, source: { $in: ['video', 'voice', 'chat', 'gift', 'ticket'] }, status: { $ne: 'reversed' } } },
+            // Hosts an admin hid from rankings (Admin → host page) are left out.
+            { $match: { createdAt: { $gte: since }, host: { $nin: await User.distinct('_id', { 'host.rankHidden': true }) }, source: { $in: ['video', 'voice', 'chat', 'gift', 'ticket'] }, status: { $ne: 'reversed' } } },
             { $group: { _id: '$host', score: { $sum: '$coins' } } },
             { $sort: { score: -1 } },
             { $limit: 50 },

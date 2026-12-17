@@ -34,8 +34,8 @@ export async function sweepAvailability(now = Date.now()) {
     const state = inWorkingHours(s, now) ? 'in' : 'out'
     if (s.lastState === state) continue
     const on = state === 'in'
-    const video = on && s.video !== false
-    const voice = on && s.voice !== false
+    const video = on && s.video !== false && !u.host.adminOff?.video
+    const voice = on && s.voice !== false && !u.host.adminOff?.voice
     await User.updateOne(
       { _id: u._id },
       { $set: { 'host.schedule.lastState': state, 'host.online': video || voice, 'host.available.video': video, 'host.available.voice': voice } },

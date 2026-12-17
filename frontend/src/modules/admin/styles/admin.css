@@ -227,6 +227,10 @@
   .a-me-text {
     display: none;
   }
+  /* No keyboard shortcut hint on phones; it covered the search text. */
+  .a-topbar .a-kbd {
+    display: none;
+  }
 }
 
 /* ---------- Page header ---------- */

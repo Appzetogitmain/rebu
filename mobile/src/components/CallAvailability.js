@@ -2,7 +2,7 @@
 // "Available for video calls". Whatever she turns on is what users can call her
 // for; both off means she's offline. Saved on the server straight away.
 import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { Phone, Video } from 'lucide-react-native';
 import { colors, fonts, radius } from '../theme';
 import { useApp } from '../context/AppContext';
@@ -15,7 +15,10 @@ const OPTIONS = [
 ];
 
 export default function CallAvailability({ style, compact }) {
-  const { hostAvail, setHostAvailable, hostRates } = useApp();
+  const { hostAvail, setHostAvailable, hostRates, user } = useApp();
+  // Call types REBU has turned off for her (admin panel → host → Controls).
+  const locks = user?.server?.host?.adminOff || {};
+  const lockReason = user?.server?.host?.adminOffReason || '';
   const on = hostAvail.video || hostAvail.voice;
   const summary = hostAvail.video && hostAvail.voice
     ? 'Users can audio and video call you now.'
@@ -34,21 +37,28 @@ export default function CallAvailability({ style, compact }) {
       {!compact ? <Txt style={styles.summary}>{summary}</Txt> : null}
       <View style={styles.row}>
         {OPTIONS.map(o => {
-          const active = hostAvail[o.type];
+          const locked = !!locks[o.type];
+          const active = hostAvail[o.type] && !locked;
           const rate = hostRates?.[o.type];
           return (
             <Pressable
               key={o.type}
               accessibilityRole="switch"
-              accessibilityState={{ checked: active }}
+              accessibilityState={{ checked: active, disabled: locked }}
               accessibilityLabel={o.label}
               onPress={() => {
                 hapticLight();
-                setHostAvailable(o.type, !active);
+                if (locked)
+                  Alert.alert(
+                    `${o.title} turned off by REBU`,
+                    `${lockReason ? `${lockReason}\n\n` : ''}Contact support if you think this is a mistake.`,
+                  );
+                else setHostAvailable(o.type, !active);
               }}
               style={({ pressed }) => [
                 styles.btn,
                 active && styles.btnOn,
+                locked && styles.btnLocked,
                 pressed && styles.pressed,
               ]}
             >
@@ -61,8 +71,18 @@ export default function CallAvailability({ style, compact }) {
               <Txt style={[styles.btnTitle, active && styles.btnTitleOn]}>
                 {o.title}
               </Txt>
-              <Txt style={[styles.state, active && styles.stateOn]}>
-                {active ? 'Available ✓' : 'Off · tap to turn on'}
+              <Txt
+                style={[
+                  styles.state,
+                  active && styles.stateOn,
+                  locked && styles.stateLocked,
+                ]}
+              >
+                {locked
+                  ? 'Turned off by REBU'
+                  : active
+                  ? 'Available ✓'
+                  : 'Off · tap to turn on'}
               </Txt>
               {rate ? (
                 <Txt style={styles.rate}>{rate} coins/min</Txt>
@@ -110,6 +130,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   btnOn: { backgroundColor: '#E6F7EE', borderColor: colors.success },
+  btnLocked: { opacity: 0.6, borderStyle: 'dashed' },
   pressed: { opacity: 0.8 },
   icon: {
     width: 36,
@@ -125,5 +146,6 @@ const styles = StyleSheet.create({
   btnTitleOn: { color: colors.text },
   state: { fontFamily: fonts.semibold, fontSize: 12.5, color: colors.textMuted },
   stateOn: { color: colors.success },
+  stateLocked: { color: colors.danger },
   rate: { fontFamily: fonts.medium, fontSize: 12, color: colors.textFaint },
 });

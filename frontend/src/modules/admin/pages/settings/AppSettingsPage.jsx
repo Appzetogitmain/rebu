@@ -360,6 +360,12 @@ function HostsTab({ d, set }) {
         {d.hostApply.autoApprove ? (
           <Warn tone="danger">Auto-approve skips the manual check for underage, fake and stolen-photo profiles. Only use it during testing.</Warn>
         ) : null}
+        <Setting
+          title="Approve profile edits"
+          description="When a host changes her name, photos or bio, users keep seeing the old profile until an admin approves it (Host applications → Profile edits). Off: changes go live at once."
+        >
+          <Switch checked={d.hostApply.editApproval !== false} onChange={v => ha({ editApproval: v })} />
+        </Setting>
         <div className="a-divider" />
         <Field label="Accepted ID types">
           <ChipEditor values={d.hostApply.idTypes} onChange={idTypes => ha({ idTypes })} placeholder="e.g. Voter ID" />

@@ -82,8 +82,8 @@ android {
         applicationId "com.rebu.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 24
-        versionName "1.5.3"
+        versionCode 25
+        versionName "1.5.4"
     }
     signingConfigs {
         debug {

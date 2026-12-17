@@ -25,6 +25,7 @@ const newId = prefix =>
 // Sidebar badges. The server only counts pages this admin's role opens (others are null).
 const countsFrom = d => ({
   pendingApplications: d.pendingApplications || 0,
+  pendingEdits: d.pendingEdits || 0,
   withdrawalsRequested: d.withdrawalsRequested || 0,
   openReports: d.openReports || 0,
   openDisputes: d.openDisputes || 0,

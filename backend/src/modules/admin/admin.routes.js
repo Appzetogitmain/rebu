@@ -10,6 +10,7 @@ import { usersAdmin } from './users.routes.js'
 import { hostsAdmin } from './hosts.routes.js'
 import { applicationsAdmin } from './applications.routes.js'
 import { invitesAdmin } from '../hosts/invites.js'
+import { hostControlAdmin, hostEditsAdmin, controlsOf } from './hostControl.routes.js'
 import { agenciesAdmin } from './agencies.routes.js'
 import { callsAdmin, livesAdmin } from './activity.routes.js'
 import { reportsAdmin, supportAdmin } from './safety.routes.js'
@@ -47,7 +48,9 @@ adminRoutes.post(
 adminRoutes.use('/dashboard', dashboardAdmin)
 adminRoutes.use('/badges', badgesAdmin)
 adminRoutes.use('/users', usersAdmin)
+adminRoutes.use('/hosts', hostControlAdmin) // controls, warnings, performance (before /:id routes)
 adminRoutes.use('/hosts', hostsAdmin)
+adminRoutes.use('/host-edits', hostEditsAdmin)
 adminRoutes.use('/applications', applicationsAdmin)
 adminRoutes.use('/host-invites', invitesAdmin)
 adminRoutes.use('/agencies', agenciesAdmin)

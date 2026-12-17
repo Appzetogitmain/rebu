@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Ban, BadgeCheck, Building2, IndianRupee, Layers, Pencil, PowerOff, RotateCcw, ShieldOff, Star, UserX } from 'lucide-react'
+import { AlertTriangle, Ban, BadgeCheck, Building2, IndianRupee, Layers, Pencil, Percent, PowerOff, RotateCcw, ShieldOff, Star, UserX } from 'lucide-react'
 import { useStore } from '../../hooks/useStore'
 import { useToast } from '../../hooks/useToast'
 import { useApi } from '../../hooks/useApi'
@@ -23,14 +23,17 @@ import {
   Pending,
   Seg,
   Select,
+  Setting,
   Stat,
   Status,
+  Switch,
   Tabs,
   Who,
 } from '../../components/ui'
 import { CategoryChip } from '../../components/LevelChips'
+import { TrendChart } from '../../components/charts'
 import { categoryOf } from '../../utils/levels'
-import { ago, date, dateTime, duration, inr, label, ms, num, pct } from '../../utils/format'
+import { ago, date, dateTime, dayLabel, duration, inr, label, ms, num, pct } from '../../utils/format'
 
 const capOf = (levels, level) => levels.find(l => l.level === level)?.maxRate ?? Infinity
 
@@ -219,6 +222,207 @@ function EarningsModal({ open, host, onClose, onSave }) {
   )
 }
 
+function CommissionModal({ open, current, onClose, onSave }) {
+  const [mode, setMode] = useState(current == null ? 'normal' : 'custom')
+  const [value, setValue] = useState(current == null ? '' : String(current))
+  const n = Number(value)
+  const bad = mode === 'custom' && (value === '' || !(n >= 0 && n <= 90))
+  return (
+    <Modal
+      open={open}
+      title="REBU commission for this host"
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={bad} onClick={() => onSave(mode === 'normal' ? null : Math.round(n * 100) / 100)}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <div className="a-stack">
+        <Seg
+          options={[
+            { value: 'normal', label: 'Normal rules' },
+            { value: 'custom', label: 'Her own %' },
+          ]}
+          value={mode}
+          onChange={setMode}
+        />
+        {mode === 'normal' ? (
+          <p className="a-muted">She pays the commission set in Economy &amp; commission, with her level discount.</p>
+        ) : (
+          <Field label="REBU commission (%)" hint="Taken from her calls, chats, gifts and tickets. Her agency’s cut still comes out of her share. 0–90." error={bad && value !== '' ? 'Enter 0 to 90' : null}>
+            <Input type="number" min="0" max="90" step="0.5" value={value} onChange={e => setValue(e.target.value)} autoFocus affix="%" />
+          </Field>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+const LOCKS = [
+  { key: 'audio', live: 'voice', title: 'Audio calls', on: 'Users can call her for audio when she switches it on.', off: 'Turned off by REBU. She can’t switch it back on.' },
+  { key: 'video', live: 'video', title: 'Video calls', on: 'Users can call her for video when she switches it on.', off: 'Turned off by REBU. She can’t switch it back on.' },
+  { key: 'live', title: 'Live streaming', on: 'She can go live.', off: 'Turned off by REBU. She can’t go live.' },
+]
+
+function ControlsCard({ h, c, onToggle, onCommission, onRank }) {
+  const now = h.callTypes || {}
+  return (
+    <Card title="Controls" subtitle="What this host is allowed to do. Turning something off stops it at once and tells her why.">
+      {LOCKS.map(l => (
+        <Setting
+          key={l.key}
+          title={l.title}
+          description={
+            c[l.key] ? (
+              `${l.on}${l.live ? ` Right now she is ${now[l.live] ? 'taking' : 'not taking'} ${l.title.toLowerCase()}.` : ''}`
+            ) : (
+              <span style={{ color: 'var(--danger)' }}>{l.off}</span>
+            )
+          }
+        >
+          <Switch checked={c[l.key]} onChange={v => onToggle(l, v)} />
+        </Setting>
+      ))}
+      {c.reason && (!c.audio || !c.video || !c.live) ? (
+        <p className="a-small a-muted" style={{ margin: '4px 0 10px' }}>
+          Reason she sees: “{c.reason}”
+        </p>
+      ) : null}
+      <Setting
+        title="REBU commission"
+        description={c.commissionPct == null ? 'Normal rules from Economy & commission' : `${c.commissionPct}% on her calls, chats, gifts and tickets (her own rate)`}
+      >
+        <Button size="sm" icon={Percent} onClick={onCommission}>
+          Change
+        </Button>
+      </Setting>
+      <Setting title="Show in rankings" description={c.rankHidden ? 'Hidden from the app’s leaderboards and every host’s rank.' : 'She appears on leaderboards and in rank positions.'}>
+        <Switch checked={!c.rankHidden} onChange={v => onRank(!v)} />
+      </Setting>
+    </Card>
+  )
+}
+
+function WarningsCard({ warnings, onWarn }) {
+  return (
+    <Card
+      title="Warnings"
+      subtitle="Shown to her in Account status, with a notification."
+      actions={
+        <Button size="sm" icon={AlertTriangle} onClick={onWarn}>
+          Send warning
+        </Button>
+      }
+    >
+      {warnings.length ? (
+        <div className="a-stack" style={{ gap: 10 }}>
+          {warnings.map((w, i) => (
+            <div key={`${w.at}-${i}`} style={{ borderLeft: '3px solid var(--warning)', paddingLeft: 10 }}>
+              <div>{w.message}</div>
+              <div className="a-small a-muted">
+                {w.by || 'REBU'} · {dateTime(w.at)}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="a-muted">No warnings sent.</p>
+      )}
+    </Card>
+  )
+}
+
+const PERF_PERIODS = [
+  { value: 'day', label: 'Today' },
+  { value: 'week', label: '7 days' },
+  { value: 'month', label: '30 days' },
+]
+
+function PerformanceTab({ id }) {
+  const [period, setPeriod] = useState('week')
+  const res = useApi(`/admin/hosts/${id}/performance`, { period })
+  const p = res.data
+  return (
+    <div className="a-stack">
+      <div className="a-row between wrap">
+        <Seg options={PERF_PERIODS} value={period} onChange={setPeriod} />
+        {p ? (
+          <span className="a-row" style={{ gap: 6 }}>
+            <Star size={16} color="var(--coin)" fill="var(--coin)" />
+            <b className="a-strong">{Number(p.rating).toFixed(1)}</b>
+            <span className="a-muted">· {num(p.ratingCount)} ratings</span>
+          </span>
+        ) : null}
+      </div>
+      <Pending res={res}>
+        {p => (
+          <>
+            <div className="a-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+              <Stat label="Audio calls" value={num(p.totals.audioCalls)} />
+              <Stat label="Video calls" value={num(p.totals.videoCalls)} />
+              <Stat label="Call minutes" value={num(p.totals.minutes)} />
+              <Stat label="Live" value={`${p.totals.liveHours} h`} sub={`${num(p.totals.lives)} streams`} />
+              <Stat label="Gifts" value={num(p.totals.gifts)} />
+              <Stat label="Earned" value={inr(p.totals.earnings)} sub="net, after commission" />
+            </div>
+            {p.series.length > 1 ? (
+              <Card title="Calls per day">
+                <TrendChart
+                  type="bar"
+                  data={p.series.map(d => ({ ...d, label: dayLabel(d.date) }))}
+                  series={[
+                    { key: 'audioCalls', label: 'Audio' },
+                    { key: 'videoCalls', label: 'Video' },
+                  ]}
+                  height={220}
+                />
+              </Card>
+            ) : null}
+            <Card padded={false} title="Day by day">
+              <DataTable
+                rows={[...p.series].reverse()}
+                rowKey={d => d.date}
+                pageSize={31}
+                columns={[
+                  { key: 'date', label: 'Day', render: d => <span className="a-nowrap">{dayLabel(d.date)}</span> },
+                  { key: 'audioCalls', label: 'Audio calls', align: 'right', render: d => num(d.audioCalls) },
+                  { key: 'videoCalls', label: 'Video calls', align: 'right', render: d => num(d.videoCalls) },
+                  { key: 'minutes', label: 'Minutes', align: 'right', render: d => num(d.minutes) },
+                  { key: 'lives', label: 'Live', align: 'right', render: d => (d.lives ? `${d.liveMinutes} min · ${d.lives}×` : '—') },
+                  { key: 'gifts', label: 'Gifts', align: 'right', render: d => num(d.gifts) },
+                  { key: 'earnings', label: 'Earned', align: 'right', render: d => <b className="a-strong">{inr(d.earnings)}</b> },
+                ]}
+              />
+            </Card>
+            <Card title="Latest ratings">
+              {p.reviews.length ? (
+                p.reviews.map((r, i) => (
+                  <div key={`${r.at}-${i}`} className="a-list-row">
+                    <span className="a-row" style={{ gap: 4, minWidth: 54 }}>
+                      <Star size={14} color="var(--coin)" fill="var(--coin)" />
+                      {r.rating}
+                    </span>
+                    <span style={{ flex: 1 }}>
+                      {r.from} <span className="a-muted">· {label(r.type)} call</span>
+                    </span>
+                    <span className="a-small a-muted a-nowrap">{ago(r.at)}</span>
+                  </div>
+                ))
+              ) : (
+                <p className="a-muted">No ratings yet.</p>
+              )}
+            </Card>
+          </>
+        )}
+      </Pending>
+    </div>
+  )
+}
+
 export default function HostDetailPage() {
   const { id } = useParams()
   const res = useApi(`/admin/hosts/${id}`)
@@ -244,7 +448,8 @@ function HostDetail({ d, reload }) {
   const { db, me } = useStore()
   const toast = useToast()
   const [tab, setTab] = useState('overview')
-  const [modal, setModal] = useState(null) // rates | level | agency | earnings | suspend | ban | offline
+  const [modal, setModal] = useState(null) // rates | level | agency | earnings | suspend | ban | offline | commission | warn | lock
+  const [lock, setLock] = useState(null) // the switch being turned off, waiting for a reason
   const h = d.host
   const id = h.id
   const canAudit = canAccess(me, 'audit')
@@ -276,6 +481,17 @@ function HostDetail({ d, reload }) {
     }
   }
 
+  const c = h.controls || { audio: true, video: true, live: true, reason: '', commissionPct: null, rankHidden: false }
+  const setControls = (body, ok) => run(() => api.patch(`/admin/hosts/${id}/controls`, body), ok)
+  const onToggle = (l, on) => {
+    if (on) setControls({ [l.key]: true }, `${l.title} turned back on`)
+    else {
+      setLock(l)
+      setModal('lock')
+    }
+  }
+  const locked = LOCKS.filter(l => !c[l.key])
+
   const setStatus = (status, reason) =>
     run(() => api.post(`/admin/hosts/${id}/status`, { status, reason: reason || undefined }), `${h.name} is now ${status}`)
 
@@ -295,7 +511,9 @@ function HostDetail({ d, reload }) {
                 {h.verified ? <BadgeCheck size={20} color="var(--info)" /> : null}
               </span>
               <span className="a-row wrap" style={{ gap: 8, marginTop: 4, fontSize: 13, fontWeight: 600 }}>
-                <span className="a-mono a-muted">{h.id}</span>
+                <span className="a-mono a-muted" title={h.id}>
+                  ID {h.hostId || h.id}
+                </span>
                 <Status value={h.status} />
                 <CategoryChip category={category} suffix={`· Lv ${h.level}${h.levelOverride ? ' · override' : ''}`} />
                 {h.status === 'active' ? <Status value={h.online ? 'online' : 'offline'} /> : null}
@@ -338,6 +556,13 @@ function HostDetail({ d, reload }) {
         </div>
       ) : null}
 
+      {locked.length ? (
+        <div className="a-card" style={{ padding: 14, marginBottom: 16, background: 'var(--warning-soft)', borderColor: 'transparent', boxShadow: 'none' }}>
+          <b className="a-warning">Turned off by REBU: {locked.map(l => l.title.toLowerCase()).join(', ')}</b>
+          {c.reason ? <span className="a-muted"> — {c.reason}</span> : null}
+        </div>
+      ) : null}
+
       <div className="a-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', marginBottom: 20 }}>
         <Stat label="Lifetime earned" value={inr(h.lifetime)} sub="net of commission" />
         <Stat label="Available" value={inr(h.available)} icon={IndianRupee} sub={`${inr(paidOut)} paid out`} />
@@ -354,6 +579,7 @@ function HostDetail({ d, reload }) {
         onChange={setTab}
         tabs={[
           { value: 'overview', label: 'Overview' },
+          { value: 'performance', label: 'Performance' },
           { value: 'calls', label: 'Calls', count: calls.length },
           { value: 'lives', label: 'Lives', count: lives.length },
           { value: 'payouts', label: 'Payouts', count: payouts.length },
@@ -365,7 +591,18 @@ function HostDetail({ d, reload }) {
       {tab === 'overview' ? (
         <div className="a-grid side">
           <div className="a-stack">
-            <Card title="Profile">
+            <Card
+              title="Profile"
+              actions={
+                h.profileEdit?.status === 'pending' ? (
+                  <Link to="/admin/host-applications?tab=edits" className="a-btn sm secondary">
+                    Changes waiting for approval
+                  </Link>
+                ) : h.profileEdit?.status === 'rejected' ? (
+                  <Badge tone="danger">Last change rejected</Badge>
+                ) : null
+              }
+            >
               <dl className="a-dl">
                 <dt>Phone</dt>
                 <dd>{h.phone}</dd>
@@ -406,6 +643,7 @@ function HostDetail({ d, reload }) {
             </Card>
           </div>
           <div className="a-stack">
+            <ControlsCard h={h} c={c} onToggle={onToggle} onCommission={() => setModal('commission')} onRank={hidden => setControls({ rankHidden: hidden }, hidden ? 'Hidden from rankings' : 'Shown in rankings')} />
             <Card
               title="Call prices"
               subtitle={`Level ${h.level}${category ? ` · ${category.name}` : ''} cap: ${cap} coins/min`}
@@ -456,9 +694,12 @@ function HostDetail({ d, reload }) {
                 <p className="a-muted">Independent host — keeps the full host share with no agency cut.</p>
               )}
             </Card>
+            <WarningsCard warnings={h.warnings || []} onWarn={() => setModal('warn')} />
           </div>
         </div>
       ) : null}
+
+      {tab === 'performance' ? <PerformanceTab id={id} /> : null}
 
       {tab === 'calls' ? (
         <Card padded={false} subtitle={`${inr(callNet)} host net across ${num(calls.length)} calls`}>
@@ -640,6 +881,38 @@ function HostDetail({ d, reload }) {
           const to = agenciesRes.data?.items.find(a => a.id === agencyId)
           run(() => api.patch(`/admin/hosts/${id}`, { agencyId }), to ? `Moved to ${to.name}` : 'Host is now independent')
         }}
+      />
+      <CommissionModal
+        key={modal === 'commission' ? 'c-open' : 'c-closed'}
+        open={modal === 'commission'}
+        current={c.commissionPct}
+        onClose={close}
+        onSave={commissionPct => setControls({ commissionPct }, commissionPct == null ? 'Commission back to normal rules' : `Commission set to ${commissionPct}%`)}
+      />
+      <Confirm
+        open={modal === 'lock' && !!lock}
+        title={lock ? `Turn off ${lock.title.toLowerCase()} for ${h.name}?` : ''}
+        message={
+          lock?.key === 'live'
+            ? 'She can’t start a live stream until you turn it back on. A stream she is in now keeps running; end it from Lives if needed.'
+            : 'Ringing calls of this type stop reaching her and she can’t switch it back on herself. She gets a notification with your reason.'
+        }
+        confirmLabel="Turn off"
+        danger
+        reason
+        reasonLabel="Reason (she sees this)"
+        onClose={close}
+        onConfirm={reason => setControls({ [lock.key]: false, reason }, `${lock.title} turned off`)}
+      />
+      <Confirm
+        open={modal === 'warn'}
+        title={`Send a warning to ${h.name}`}
+        message="She gets a notification and sees it in Account status. Warnings stay on her record."
+        confirmLabel="Send warning"
+        reason
+        reasonLabel="Message (at least 5 characters)"
+        onClose={close}
+        onConfirm={message => run(() => api.post(`/admin/hosts/${id}/warn`, { message }), 'Warning sent')}
       />
       <EarningsModal
         key={modal === 'earnings' ? 'e-open' : 'e-closed'}

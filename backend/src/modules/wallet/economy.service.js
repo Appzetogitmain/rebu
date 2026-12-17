@@ -65,10 +65,12 @@ export async function creditCoins(userId, coins, { type, title, ref, meta } = {}
  * (`agencyBonus`, never more than REBU's commission). Suspended agencies get
  * nothing while suspended.
  */
-export function splitEarning({ source, coins, agency = null, level = 1 }) {
+export function splitEarning({ source, coins, agency = null, level = 1, commissionPct = null }) {
   const { economy, hostLevels } = getConfig()
   const discount = hostLevels.find(l => l.level === level)?.commissionDiscount || 0
-  const pct = Math.max(0, (economy.commission[source] ?? 0) - (source === 'bonus' ? 0 : discount))
+  // An admin can set one host's commission (Admin → Hosts); it replaces the normal rate for paid earnings.
+  const custom = source !== 'bonus' && typeof commissionPct === 'number' ? commissionPct : null
+  const pct = custom ?? Math.max(0, (economy.commission[source] ?? 0) - (source === 'bonus' ? 0 : discount))
   const gross = round2(coins * economy.coinInr)
   const commission = round2((gross * pct) / 100)
   const share = gross - commission
@@ -86,7 +88,7 @@ export async function recordEarning(hostId, { source, coins, from, fromName, min
     if (!host?.host?.approved) throw notFound('Host')
     const level = host.host.levelOverride || host.host.level
     const agency = host.host.agencyId ? await Agency.findById(host.host.agencyId, { cut: 1, companyPct: 1, status: 1 }).session(s).lean() : null
-    const split = splitEarning({ source, coins, agency, level })
+    const split = splitEarning({ source, coins, agency, level, commissionPct: host.host.commissionPct ?? null })
     const [e] = await Earning.create(
       [{ host: hostId, source, coins, from, fromName, minutes, detail, ref, agencyId: host.host.agencyId, ...split }],
       { session: s },

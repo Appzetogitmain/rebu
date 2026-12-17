@@ -21,6 +21,7 @@ import {
   ScrollText,
   Settings,
   Target,
+  Trophy,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -62,13 +63,14 @@ export const NAV = [
     items: [
       { to: '/admin/users', label: 'Users', icon: UserRound, page: 'users' },
       { to: '/admin/hosts', label: 'Hosts', icon: UsersRound, page: 'hosts' },
+      { to: '/admin/host-performance', label: 'Host performance', icon: Trophy, page: 'host_performance' },
       { to: '/admin/host-targets', label: 'Host targets', icon: Target, page: 'host_targets' },
       {
         to: '/admin/host-applications',
         label: 'Host applications',
         icon: BadgeCheck,
         page: 'applications',
-        badge: c => c.pendingApplications,
+        badge: c => (c.pendingApplications || 0) + (c.pendingEdits || 0),
       },
       { to: '/admin/agencies', label: 'Agencies', icon: Building2, page: 'agencies' },
     ],

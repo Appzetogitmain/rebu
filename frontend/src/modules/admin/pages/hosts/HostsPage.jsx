@@ -97,7 +97,7 @@ export default function HostsPage() {
       key: 'name',
       label: 'Host',
       serverSort: 'name',
-      render: h => <Who src={h.avatar} name={h.name} sub={[h.id, h.city].filter(Boolean).join(' · ')} to={`/admin/hosts/${h.id}`} />,
+      render: h => <Who src={h.avatar} name={h.name} sub={[h.hostId ? `ID ${h.hostId}` : h.id, h.phone, h.city].filter(Boolean).join(' · ')} to={`/admin/hosts/${h.id}`} />,
     },
     {
       key: 'level',
@@ -149,7 +149,8 @@ export default function HostsPage() {
             onClick={async () => {
               const list = await exportAll()
               if (list) exportCsv('rebu-hosts.csv', list, [
-                { label: 'ID', value: h => h.id },
+                { label: 'Host ID', value: h => h.hostId || '' },
+                { label: 'Internal ID', value: h => h.id },
                 { label: 'Name', value: h => h.name },
                 { label: 'Phone', value: h => h.phone },
                 { label: 'City', value: h => h.city },
@@ -208,7 +209,7 @@ export default function HostsPage() {
                   setQ(v)
                   setParams(v ? { q: v } : {}, { replace: true })
                 }}
-                placeholder="Name, ID, phone"
+                placeholder="Name, Host ID, phone"
               />
               <Seg options={STATUS} value={status} onChange={setStatus} />
               <Select
