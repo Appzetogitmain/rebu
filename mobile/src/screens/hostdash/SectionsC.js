@@ -46,6 +46,7 @@ import {
   dateOnly,
   dateTime,
   kit,
+  plural,
   rupees,
   useDash,
   usePaged,
@@ -112,7 +113,8 @@ export function DashNotificationsScreen({ navigation }) {
       {cur ? (
         <Card title="Alerts on your phone">
           {PREFS.map(([k, title, sub], i) => (
-            <View
+            <Pressable
+              onPress={() => toggle(k, cur[k] === false)}
               key={k}
               style={[styles.toggleRow, i < PREFS.length - 1 && styles.border]}
             >
@@ -124,8 +126,9 @@ export function DashNotificationsScreen({ navigation }) {
                 value={cur[k] !== false}
                 onValueChange={v => toggle(k, v)}
                 trackColor={{ true: colors.primary }}
+                thumbColor={colors.white}
               />
-            </View>
+            </Pressable>
           ))}
         </Card>
       ) : null}
@@ -296,7 +299,7 @@ export function DashHelpScreen() {
               </View>
               <Txt style={kit.muted}>
                 {t.category} · {dateTime(t.updatedAt || t.createdAt)} ·{' '}
-                {(t.messages || []).length} messages
+                {plural((t.messages || []).length, 'message')}
               </Txt>
               {(t.messages || [])
                 .filter(m => m.by !== 'user')
@@ -614,8 +617,9 @@ export function DashPerformanceScreen() {
                       />
                     </View>
                     <Txt style={kit.muted}>
-                      {x.audioCalls + x.videoCalls} calls · {x.minutes} min ·{' '}
-                      {x.lives} lives · {x.gifts} gifts
+                      {plural(x.audioCalls + x.videoCalls, 'call')} ·{' '}
+                      {x.minutes} min · {plural(x.lives, 'live')} ·{' '}
+                      {plural(x.gifts, 'gift')}
                     </Txt>
                   </View>
                   <Txt style={styles.dayMoney}>{rupees(x.earnings)}</Txt>
@@ -623,7 +627,11 @@ export function DashPerformanceScreen() {
               ))}
           </Card>
           <Card
-            title={`Rating & reviews · ★ ${d.rating} (${count(d.ratingCount)})`}
+            title={
+              d.ratingCount
+                ? `Rating & reviews · ★ ${d.rating} (${count(d.ratingCount)})`
+                : 'Rating & reviews'
+            }
           >
             {d.reviews.length ? (
               d.reviews.map((r, i) => (

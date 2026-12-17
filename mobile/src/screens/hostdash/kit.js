@@ -38,9 +38,15 @@ export function useDash(path) {
 
 export const rupees = n => {
   const v = Math.round((Number(n) || 0) * 100) / 100;
-  const s = Math.abs(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  const s = Math.abs(v).toLocaleString('en-IN', {
+    minimumFractionDigits: Number.isInteger(v) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
   return `${v < 0 ? '−' : ''}₹${s}`;
 };
+/** "1 gift", "3 gifts" */
+export const plural = (n, word, many = `${word}s`) =>
+  `${count(n)} ${Number(n) === 1 ? word : many}`;
 export const count = n => (Number(n) || 0).toLocaleString('en-IN');
 const MONTHS = [
   'Jan',

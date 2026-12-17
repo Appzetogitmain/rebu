@@ -341,7 +341,10 @@ export function DashAvailabilityScreen() {
 
 function Toggle({ title, sub, value, onChange, last }) {
   return (
-    <View style={[styles.toggle, !last && styles.border]}>
+    <Pressable
+      onPress={() => onChange(!value)}
+      style={[styles.toggle, !last && styles.border]}
+    >
       <View style={kit.flex}>
         <Txt style={kit.strong}>{title}</Txt>
         {sub ? <Txt style={kit.muted}>{sub}</Txt> : null}
@@ -350,8 +353,9 @@ function Toggle({ title, sub, value, onChange, last }) {
         value={!!value}
         onValueChange={onChange}
         trackColor={{ true: colors.primary }}
+        thumbColor={colors.white}
       />
-    </View>
+    </Pressable>
   );
 }
 function TimeBox({ label, value, onPress }) {
@@ -484,7 +488,14 @@ export function DashHostIdScreen() {
               label="Host level"
               value={`${o.category?.name || ''} · Level ${o.level}`}
             />
-            <Line label="Account status" value={o.status.account} last />
+            <Line
+              label="Account status"
+              value={
+                o.status.account.charAt(0).toUpperCase() +
+                o.status.account.slice(1)
+              }
+              last
+            />
           </Card>
           <Card title="Verification details">
             <Line

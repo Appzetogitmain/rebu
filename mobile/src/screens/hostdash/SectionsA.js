@@ -40,6 +40,7 @@ import {
   dateTime,
   duration,
   kit,
+  plural,
   rupees,
   useDash,
   usePaged,
@@ -117,8 +118,10 @@ export function DashProfileScreen({ navigation }) {
             items={[
               {
                 label: 'Rating',
-                value: `★ ${o.rating}`,
-                sub: `${count(o.ratingCount)} ratings`,
+                value: o.ratingCount ? `★ ${o.rating}` : 'New',
+                sub: o.ratingCount
+                  ? plural(o.ratingCount, 'rating')
+                  : 'no ratings yet',
               },
               { label: 'Followers', value: count(o.followers) },
               {
@@ -353,7 +356,7 @@ export function DashLiveScreen({ navigation }) {
               label: 'Live income',
               value: rupees(s.income),
               tone: 'good',
-              sub: `${count(s.gifts)} gifts`,
+              sub: plural(s.gifts, 'gift'),
             },
             { label: 'Live sessions', value: count(s.sessions) },
             {
@@ -391,8 +394,8 @@ export function DashLiveScreen({ navigation }) {
                 {l.mode === 'premium' ? 'Premium' : 'Free'}
               </Txt>
               <Txt style={kit.muted}>
-                👀 {l.viewers} viewers (peak {l.peak}) · 💬 {l.comments}{' '}
-                comments · 🎁 {l.gifts} gifts
+                👀 {plural(l.viewers, 'viewer')} (peak {l.peak}) · 💬{' '}
+                {plural(l.comments, 'comment')} · 🎁 {plural(l.gifts, 'gift')}
               </Txt>
               {l.topGifters.length ? (
                 <Txt style={kit.muted}>
@@ -513,7 +516,7 @@ export function DashGiftsScreen() {
               <Line
                 key={g.id}
                 label={`#${g.rank}  ${g.name}`}
-                value={`${count(g.coins)} coins · ${g.count} gifts`}
+                value={`${count(g.coins)} coins · ${plural(g.count, 'gift')}`}
                 last={i === d.ranking.length - 1}
               />
             ))

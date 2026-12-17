@@ -467,6 +467,10 @@ export function AppProvider({ children }) {
         clearTimeout(chatTimer);
         chatTimer = setTimeout(refreshChatUnread, 600);
       }),
+      // Server changed her availability (working hours, auto-offline, admin).
+      onSocket('host:availability', p =>
+        setHostAvail({ video: !!p?.available?.video, voice: !!p?.available?.voice }),
+      ),
       onSocket('host:application', () => {
         refreshMe().catch(() => {});
         refreshHostApp();
