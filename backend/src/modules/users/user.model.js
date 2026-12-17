@@ -38,6 +38,24 @@ const hostSchema = new Schema(
     ratingCount: { type: Number, default: 0 },
     displayName: String,
     photos: [String],
+    cover: String, // profile cover photo (Host Dashboard → Host profile)
+    agencyJoinedAt: Date,
+    // Availability & working schedule (Host Dashboard section 17).
+    dnd: { type: Boolean, default: false }, // Do Not Disturb: no calls at all, even when online
+    busyMode: { type: Boolean, default: false }, // shows "busy" to users and refuses calls
+    liveOn: { type: Boolean, default: true }, // available for live streaming (shown on her profile)
+    schedule: {
+      enabled: { type: Boolean, default: false },
+      days: { type: [Number], default: [1, 2, 3, 4, 5, 6] }, // 0 = Sunday … 6 = Saturday (IST)
+      start: { type: String, default: '10:00' }, // HH:MM IST
+      end: { type: String, default: '22:00' },
+      breakStart: { type: String, default: '' },
+      breakEnd: { type: String, default: '' },
+      video: { type: Boolean, default: true }, // call types to switch on in working hours
+      voice: { type: Boolean, default: true },
+      lastState: String, // 'in' | 'out' — last window the sweep applied, so manual changes stick until the next boundary
+    },
+    autoOfflineMins: { type: Number, default: 0 }, // go offline when the app has been closed this long (0 = never)
     languages: [String],
     bio: String,
   },
@@ -80,6 +98,17 @@ const userSchema = new Schema(
     device: { platform: String, pushToken: String, appVersion: String },
     lastActive: Date,
     notes: String, // admin-only
+    // Which notifications reach the phone (push). The in-app list always keeps everything.
+    notifPrefs: {
+      calls: { type: Boolean, default: true },
+      live: { type: Boolean, default: true },
+      gifts: { type: Boolean, default: true },
+      messages: { type: Boolean, default: true },
+      wallet: { type: Boolean, default: true },
+      bonus: { type: Boolean, default: true },
+      agency: { type: Boolean, default: true },
+      announcements: { type: Boolean, default: true },
+    },
     host: { type: hostSchema, default: () => ({}) },
   },
   { timestamps: true },
@@ -125,10 +154,11 @@ userSchema.methods.toPublic = function () {
           level: h.levelOverride || h.level,
           category: hostCategoryOf(h.levelOverride || h.level),
           rates: h.rates,
-          online: h.online && !h.busy,
-          // Call types she is taking right now (both false while offline).
-          available: { video: !!h.online && h.available?.video !== false, voice: !!h.online && h.available?.voice !== false },
-          busy: h.busy,
+          online: h.online && !h.busy && !h.busyMode && !h.dnd,
+          // Call types she is taking right now (both false while offline or on Do Not Disturb).
+          available: { video: !!h.online && !h.dnd && h.available?.video !== false, voice: !!h.online && !h.dnd && h.available?.voice !== false },
+          busy: !!(h.busy || h.busyMode),
+          liveOn: h.liveOn !== false,
           rating: h.rating,
           languages: h.languages,
         }

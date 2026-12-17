@@ -10,6 +10,8 @@ import { verifyToken } from './auth.js'
 
 let io = null
 const online = new Map() // userId -> socket count
+const gone = new Map() // userId -> when their last socket closed (auto-offline)
+const bootedAt = Date.now()
 
 export function initRealtime(httpServer, { onConnect, onDisconnect } = {}) {
   io = new Server(httpServer, {
@@ -37,11 +39,14 @@ export function initRealtime(httpServer, { onConnect, onDisconnect } = {}) {
     }
     socket.join(`user:${userId}`)
     online.set(userId, (online.get(userId) || 0) + 1)
+    gone.delete(userId)
     onConnect?.(socket)
     socket.on('disconnect', () => {
       const n = (online.get(userId) || 1) - 1
-      if (n <= 0) online.delete(userId)
-      else online.set(userId, n)
+      if (n <= 0) {
+        online.delete(userId)
+        gone.set(userId, Date.now())
+      } else online.set(userId, n)
       onDisconnect?.(socket, n <= 0)
     })
   })
@@ -50,6 +55,8 @@ export function initRealtime(httpServer, { onConnect, onDisconnect } = {}) {
 
 export const getIo = () => io
 export const isOnline = userId => online.has(String(userId))
+/** ms since the user's app was last connected (0 while connected; since server start if never seen). */
+export const awayMs = userId => (online.has(String(userId)) ? 0 : Date.now() - (gone.get(String(userId)) || bootedAt))
 
 /** Emit to every device of a user. */
 export const toUser = (userId, event, payload) => io?.to(`user:${userId}`).emit(event, payload)

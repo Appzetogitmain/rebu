@@ -99,7 +99,8 @@ export async function startCall(caller, { hostId, type, random = false }) {
   if (host.blocked?.some(id => same(id, caller._id)) || caller.blocked?.some(id => same(id, host._id))) {
     throw forbidden('You can’t call this host.')
   }
-  if (!host.host.online) throw conflict('This host is offline right now.', 'host_offline')
+  if (!host.host.online || host.host.dnd) throw conflict('This host is offline right now.', 'host_offline')
+  if (host.host.busyMode) throw conflict('This host is busy right now. Try again in a bit.', 'host_busy')
   if (host.host.available?.[type] === false) {
     throw conflict(`${host.host.displayName || host.name || 'This host'} isn’t taking ${type === 'voice' ? 'audio' : 'video'} calls right now.`, 'type_unavailable')
   }
@@ -162,6 +163,8 @@ export async function startRandomCall(caller, type) {
     'host.status': 'active',
     'host.online': true,
     'host.busy': false,
+    'host.busyMode': { $ne: true },
+    'host.dnd': { $ne: true },
     blocked: { $ne: caller._id },
   }
   const affordable = { ...base, [`host.available.${type}`]: { $ne: false }, [`host.rates.${type}`]: { $gt: 0, $lte: caller.coins } }

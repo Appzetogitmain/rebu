@@ -6,6 +6,7 @@ import { ApiError, badRequest, conflict, forbidden, notFound } from '../../core/
 import { requireHost } from '../../core/auth.js'
 import { User, hostCategoryOf } from '../users/user.model.js'
 import { hostTargetRoutes } from './targets.js'
+import { dashRoutes } from './dashboard.routes.js'
 import { Live } from '../lives/live.model.js'
 import { Agency, HostApplication, PayoutMethod } from './hosts.models.js'
 import { Dispute, Earning, Withdrawal } from '../earnings/earnings.models.js'
@@ -126,6 +127,7 @@ hostRoutes.get(
 // Everything below is the approved host's own center.
 hostRoutes.use(requireHost)
 hostRoutes.use(hostTargetRoutes) // /targets, /targets/:id/claim
+hostRoutes.use('/dash', dashRoutes) // Host Dashboard sections
 
 // ---- Host center --------------------------------------------------------------
 
@@ -250,6 +252,7 @@ hostRoutes.post(
     if (req.user.host.agencyId?.equals(agency._id)) throw conflict('You are already with this agency.')
     if (req.user.host.agencyId) throw conflict('Leave your current agency first.')
     req.user.host.agencyId = agency._id
+    req.user.host.agencyJoinedAt = new Date()
     await req.user.save()
     res.json({ agency: agencyOut(agency) })
   }),

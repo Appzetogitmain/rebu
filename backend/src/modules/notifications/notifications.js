@@ -56,6 +56,9 @@ async function dropToken(userId, token) {
  *   push: 'offline' (default) | 'always' | false
  *   urgent: incoming-call style push
  */
+// Notification kind → the setting that controls its push (in-app inbox keeps everything).
+const PREF_OF = { call: 'calls', live: 'live', gift: 'gifts', chat: 'messages', payout: 'wallet', upi: 'wallet', reward: 'bonus', agency: 'agency', promo: 'announcements', broadcast: 'announcements' }
+
 export async function notify(userId, { kind = 'system', title, body = '', image, deeplink, data, inbox = true, push = 'offline', urgent = false }) {
   try {
     let item = null
@@ -65,7 +68,11 @@ export async function notify(userId, { kind = 'system', title, body = '', image,
       toUser(userId, 'notification:new', { notification: item })
     }
     if (push === 'always' || (push === 'offline' && !isOnline(userId))) {
-      const u = await User.findById(userId, { 'device.pushToken': 1 }).lean()
+      const u = await User.findById(userId, { 'device.pushToken': 1, notifPrefs: 1, 'host.dnd': 1 }).lean()
+      // Host Dashboard → Notification settings: she chose which alerts reach her phone.
+      const pref = PREF_OF[kind]
+      if (pref && u?.notifPrefs?.[pref] === false) return item
+      if (kind === 'call' && u?.host?.dnd) return item
       const token = u?.device?.pushToken
       if (token) {
         const r = await sendPush(token, { title, body, urgent, data: { kind, deeplink: deeplink || '', ...(data || {}) } })

@@ -24,6 +24,7 @@ const agencyBody = z
     email: z.union([z.literal(''), z.string().trim().email()]).optional(),
     city: z.string().trim().max(60).optional(),
     cut: z.number().min(0).max(50).optional(),
+    rules: z.string().trim().max(3000).optional(),
     companyPct: z.number().min(0).max(30).optional(),
   })
   .strict()

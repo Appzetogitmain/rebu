@@ -13,6 +13,7 @@ const agencySchema = new Schema(
     // Two commissions per agency (applied to every user-paid host earning):
     cut: { type: Number, default: 10, min: 0, max: 50 }, // % of the host's share (after REBU commission), taken from the host
     companyPct: { type: Number, default: 0, min: 0, max: 30 }, // % of gross that REBU pays the agency out of its own commission
+    rules: { type: String, default: '' }, // shown to the agency's hosts (Host Dashboard → Agency)
     status: { type: String, enum: ['active', 'suspended'], default: 'active' },
   },
   { timestamps: true },
