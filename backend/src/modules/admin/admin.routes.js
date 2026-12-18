@@ -10,7 +10,8 @@ import { usersAdmin } from './users.routes.js'
 import { hostsAdmin } from './hosts.routes.js'
 import { applicationsAdmin } from './applications.routes.js'
 import { invitesAdmin } from '../hosts/invites.js'
-import { hostControlAdmin, hostEditsAdmin, controlsOf } from './hostControl.routes.js'
+import { hostControlAdmin, hostEditsAdmin } from './hostControl.routes.js'
+import { dataChecksAdmin } from './dataChecks.routes.js'
 import { agenciesAdmin } from './agencies.routes.js'
 import { callsAdmin, livesAdmin } from './activity.routes.js'
 import { reportsAdmin, supportAdmin } from './safety.routes.js'
@@ -70,3 +71,4 @@ adminRoutes.post('/uploads/animation', requireAdmin(Admin, 'gifts'), lottieUploa
 adminRoutes.use('/admins/roles', rolesAdmin)
 adminRoutes.use('/admins', adminsAdmin)
 adminRoutes.use('/audit', auditAdmin)
+adminRoutes.use('/data-checks', dataChecksAdmin)

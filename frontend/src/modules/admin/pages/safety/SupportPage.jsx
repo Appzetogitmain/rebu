@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, Clock, Inbox, LifeBuoy, RotateCcw, Send, UserCheck } from 'lucide-react'
 import { useStore } from '../../hooks/useStore'
 import { useToast } from '../../hooks/useToast'
@@ -110,6 +111,14 @@ function TicketDetail({ t, me, onBack, onSaved, toast }) {
             <Badge>{t.category}</Badge>
             <span>Opened {dateTime(t.ts)}</span>
           </p>
+          {t.ref?.label ? (
+            <p className="a-small" style={{ marginTop: 6 }}>
+              About:{' '}
+              <Link to={refLink(t)} className="a-strong">
+                {t.ref.label}
+              </Link>
+            </p>
+          ) : null}
         </div>
         <div className="a-row wrap" style={{ gap: 6, justifyContent: 'flex-end' }}>
           {t.status === 'open' ? (
@@ -208,6 +217,23 @@ function TicketDetail({ t, me, onBack, onSaved, toast }) {
       </div>
     </Card>
   )
+}
+
+// Where the record a complaint is about lives in the panel.
+const refLink = t => {
+  const id = t.ref?.id
+  switch (t.ref?.kind) {
+    case 'Call':
+      return `/admin/calls?q=${id}`
+    case 'Payment':
+      return `/admin/finance/transactions?q=${id}`
+    case 'Earning':
+      return '/admin/finance/disputes'
+    case 'Withdrawal':
+      return '/admin/finance/withdrawals'
+    default:
+      return t.from?.type === 'host' ? `/admin/hosts/${t.from.id}` : `/admin/users/${t.from?.id}`
+  }
 }
 
 export default function SupportPage() {

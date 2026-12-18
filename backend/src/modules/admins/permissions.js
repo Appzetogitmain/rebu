@@ -28,6 +28,7 @@ export const PAGES = {
   notifications: 'Push notifications',
   pages: 'Pages & policies',
   settings: 'App settings',
+  data_checks: 'Data checks & approvals',
   admins: 'Sub-admins & roles',
   audit: 'Audit log',
 }

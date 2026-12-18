@@ -12,6 +12,34 @@ import { flagMoment } from '../moments/moments.js'
 // Mounted at /api/reports behind requireUser.
 export const reportsRoutes = Router()
 
+// A support ticket can point at one of the user's own money records.
+const REF_KINDS = ['Payment', 'CoinTxn', 'Call', 'Earning', 'Withdrawal']
+async function ticketRef(ref, user) {
+  if (!ref) return undefined
+  const m = n => mongoose.model(n)
+  const id = ref.id
+  let doc = null
+  let label = ''
+  if (ref.kind === 'Payment') {
+    doc = await m('Payment').findOne({ _id: id, user: user._id }).lean()
+    if (doc) label = `Recharge ₹${doc.amount} · ${doc.coins + (doc.bonus || 0)} coins · ${doc.status}`
+  } else if (ref.kind === 'CoinTxn') {
+    doc = await m('CoinTxn').findOne({ _id: id, user: user._id }).lean()
+    if (doc) label = `${doc.title || doc.type} · ${doc.coins > 0 ? '+' : ''}${doc.coins} coins`
+  } else if (ref.kind === 'Call') {
+    doc = await m('Call').findOne({ _id: id, $or: [{ caller: user._id }, { host: user._id }] }).lean()
+    if (doc) label = `${doc.type === 'video' ? 'Video' : 'Audio'} call · ${doc.minutes} min · ${doc.chargedCoins} coins`
+  } else if (ref.kind === 'Earning') {
+    doc = await m('Earning').findOne({ _id: id, host: user._id }).lean()
+    if (doc) label = `Earning ₹${doc.net} · ${doc.source}`
+  } else if (ref.kind === 'Withdrawal') {
+    doc = await m('Withdrawal').findOne({ _id: id, host: user._id }).lean()
+    if (doc) label = `Withdrawal ₹${doc.amount} · ${doc.status}`
+  }
+  if (!doc) throw notFound('That record')
+  return { kind: ref.kind, id: doc._id, label }
+}
+
 const displayName = u => u?.host?.approved ? u.host.displayName || u.name : u?.name
 
 /** Name + owner of the reported thing, when we can find it. */
@@ -79,9 +107,11 @@ reportsRoutes.post(
         subject: z.string().trim().min(3).max(140),
         category: z.string().trim().min(2).max(40),
         message: z.string().trim().min(1).max(4000),
+        ref: z.object({ kind: z.enum(REF_KINDS), id: z.string().regex(/^[a-f\d]{24}$/i, 'Invalid id') }).optional(),
       }),
       req.body,
     )
+    const ref = await ticketRef(body.ref, req.user)
     const isHost = !!req.user.host?.approved
     const name = displayName(req.user)
     const t = await SupportTicket.create({
@@ -90,7 +120,8 @@ reportsRoutes.post(
       fromName: name,
       subject: body.subject,
       category: body.category,
-      priority: /payment|refund|withdraw|coin/i.test(body.category) ? 'high' : 'medium',
+      ref,
+      priority: ref || /payment|refund|withdraw|coin/i.test(body.category) ? 'high' : 'medium',
       messages: [{ by: 'user', name, text: body.message }],
     })
     toAdmins('support:new', { id: String(t._id) })

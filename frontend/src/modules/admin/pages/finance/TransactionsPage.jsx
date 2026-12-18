@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { CircleCheck, CircleX, Download, IndianRupee, ReceiptText, RotateCcw, TriangleAlert } from 'lucide-react'
 import { useStore } from '../../hooks/useStore'
 import { useToast } from '../../hooks/useToast'
@@ -46,7 +46,8 @@ export default function TransactionsPage() {
   const [tab, setTab] = useState('all')
   const [method, setMethod] = useState('all')
   const [range, setRange] = useState('30')
-  const [q, setQ] = useState('')
+  const [params] = useSearchParams()
+  const [q, setQ] = useState(() => params.get('q') || '')
   const [openId, setOpenId] = useState(null)
   const [confirm, setConfirm] = useState(null) // refund | success | failed
   const [busy, setBusy] = useState(false)

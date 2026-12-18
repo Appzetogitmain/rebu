@@ -39,6 +39,7 @@ import PagesPage from '../pages/content/PagesPage'
 import AppSettingsPage from '../pages/settings/AppSettingsPage'
 import AdminsPage from '../pages/settings/AdminsPage'
 import AuditPage from '../pages/settings/AuditPage'
+import DataChecksPage from '../pages/settings/DataChecksPage'
 
 /** Shows the page only if the signed-in admin's role includes it. */
 function Guard({ page, children }) {
@@ -135,6 +136,7 @@ export default function AdminRoutes() {
         <Route path="settings" element={g('settings', <AppSettingsPage />)} />
         <Route path="settings/admins" element={g('admins', <AdminsPage />)} />
         <Route path="settings/audit" element={g('audit', <AuditPage />)} />
+        <Route path="data-checks" element={g('data_checks', <DataChecksPage />)} />
         <Route path="*" element={<Navigate to={homeOf(me) || '/admin'} replace />} />
       </Route>
     </Routes>

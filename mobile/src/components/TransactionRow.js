@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -34,7 +34,7 @@ const STATUS = {
   },
 };
 
-export default function TransactionRow({ tx, last }) {
+export default function TransactionRow({ tx, last, onPress }) {
   const status = STATUS[tx.status];
   const credit = tx.amount > 0;
   let Icon = credit ? ArrowDownLeft : ArrowUpRight;
@@ -46,8 +46,18 @@ export default function TransactionRow({ tx, last }) {
     tint = [status.bg, status.color];
   }
 
+  const base = [styles.row, !last && styles.divider];
+  const Wrap = onPress ? Pressable : View;
+  const wrapProps = onPress
+    ? {
+        onPress,
+        accessibilityRole: 'button',
+        accessibilityHint: 'Report a problem with this transaction',
+        style: ({ pressed }) => [...base, pressed && styles.pressed],
+      }
+    : { style: base };
   return (
-    <View style={[styles.row, !last && styles.divider]}>
+    <Wrap {...wrapProps}>
       <View style={[styles.icon, { backgroundColor: tint[0] }]}>
         <Icon size={18} color={tint[1]} />
       </View>
@@ -77,7 +87,7 @@ export default function TransactionRow({ tx, last }) {
           </View>
         ) : null}
       </View>
-    </View>
+    </Wrap>
   );
 }
 
@@ -89,6 +99,7 @@ const styles = StyleSheet.create({
     padding: spacing.md - 2,
   },
   divider: { borderBottomWidth: 1, borderBottomColor: colors.border },
+  pressed: { backgroundColor: colors.surfaceMuted },
   icon: {
     width: 38,
     height: 38,

@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   RefreshControl,
   ScrollView,
@@ -17,6 +18,7 @@ import Header from '../../components/Header';
 import Txt from '../../components/Txt';
 import Chip from '../../components/Chip';
 import TransactionRow from '../../components/TransactionRow';
+import ReportMoneySheet from '../../components/ReportMoneySheet';
 import { useSecureScreen } from '../../utils/secure';
 
 const FILTERS = [
@@ -56,6 +58,7 @@ const fromLedger = t => ({
   status: t.type === 'refund' ? 'refunded' : 'success',
   time: timeLabel(t.createdAt),
   ts: new Date(t.createdAt).getTime(),
+  ref: { kind: 'CoinTxn', id: t._id },
 });
 
 // Recharges that never turned into coins only exist as orders.
@@ -73,7 +76,45 @@ const fromOrder = o => ({
       : 'Waiting for bank confirmation.',
   time: timeLabel(o.createdAt),
   ts: new Date(o.createdAt).getTime(),
+  ref: { kind: 'Payment', id: o.id },
 });
+
+// Her reports about money, newest first, with REBU's latest reply.
+const TICKET_STATE = {
+  open: ['Sent · waiting for REBU', colors.warning],
+  pending: ['Being checked', '#0EA5E9'],
+  closed: ['Closed', colors.textMuted],
+};
+function Reports({ list }) {
+  if (!list?.length) return null;
+  return (
+    <View style={styles.reports}>
+      <Txt variant="label" style={styles.reportsTitle}>
+        Your reports
+      </Txt>
+      {list.map(t => {
+        const reply = [...(t.messages || [])]
+          .reverse()
+          .find(m => m.by === 'admin');
+        const [state, color] = TICKET_STATE[t.status] || TICKET_STATE.open;
+        return (
+          <View key={t.id} style={styles.report}>
+            <Txt variant="label">{t.subject}</Txt>
+            {t.ref?.label ? <Txt variant="small">{t.ref.label}</Txt> : null}
+            <Txt variant="small" color={color}>
+              {state} · {timeLabel(t.updatedAt || t.createdAt)}
+            </Txt>
+            {reply ? (
+              <Txt variant="small" style={styles.reply}>
+                REBU: {reply.text}
+              </Txt>
+            ) : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
 
 const matches = (tx, filter) => {
   if (filter === 'all') return true;
@@ -88,13 +129,21 @@ export default function TransactionsScreen() {
   const [list, setList] = useState(null);
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [reports, setReports] = useState(null);
+  const [reporting, setReporting] = useState(null);
 
   const load = useCallback(async () => {
     try {
-      const [ledger, orders] = await Promise.all([
+      const [ledger, orders, tickets] = await Promise.all([
         get('/me/coins?limit=100'),
         get('/wallet/orders?limit=50'),
+        get('/reports/support?limit=20').catch(() => null),
       ]);
+      setReports(
+        (tickets?.items || []).filter(
+          t => t.ref || /payment|refund|coin/i.test(t.category),
+        ),
+      );
       const issues = orders.items.filter(
         o =>
           o.kind === 'coins' &&
@@ -160,8 +209,13 @@ export default function TransactionsScreen() {
             />
           }
           renderItem={({ item, index }) => (
-            <TransactionRow tx={item} last={index === data.length - 1} />
+            <TransactionRow
+              tx={item}
+              last={index === data.length - 1}
+              onPress={() => setReporting(item)}
+            />
           )}
+          ListHeaderComponent={<Reports list={reports} />}
           ListEmptyComponent={
             <Txt
               variant="body"
@@ -174,13 +228,26 @@ export default function TransactionsScreen() {
           }
           ListFooterComponent={
             <Txt variant="tiny" center style={styles.help}>
-              Paid but didn’t get coins? Failed payments are refunded
-              automatically within 5–7 working days. Still missing? Contact
-              support from Help.
+              Something wrong with a payment or a charge? Tap it to report it.
+              REBU checks the server records and replies here. Failed payments
+              are refunded automatically within 5–7 working days.
             </Txt>
           }
         />
       )}
+      <ReportMoneySheet
+        key={reporting?.id || 'none'}
+        tx={reporting}
+        onClose={() => setReporting(null)}
+        onSent={() => {
+          setReporting(null);
+          Alert.alert(
+            'Sent to REBU support',
+            'We’ll check this transaction and reply here, usually within 24 hours.',
+          );
+          load();
+        }}
+      />
     </Screen>
   );
 }
@@ -196,4 +263,8 @@ const styles = StyleSheet.create({
   },
   empty: { padding: 32 },
   help: { padding: spacing.md, lineHeight: 17 },
+  reports: { padding: spacing.md - 2, borderBottomWidth: 1, borderBottomColor: colors.border, gap: 10 },
+  reportsTitle: { marginBottom: 2 },
+  report: { backgroundColor: colors.surfaceMuted, borderRadius: 12, padding: 10, gap: 2 },
+  reply: { marginTop: 4, color: colors.ink },
 });

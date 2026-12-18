@@ -9,6 +9,7 @@ import { Call } from '../src/modules/calls/call.model.js'
 import { Live } from '../src/modules/lives/live.model.js'
 import { Agency } from '../src/modules/hosts/hosts.models.js'
 import { Earning, Withdrawal } from '../src/modules/earnings/earnings.models.js'
+import { CoinTxn } from '../src/modules/wallet/wallet.models.js'
 import { recordEarning } from '../src/modules/wallet/economy.service.js'
 import { sweepLives } from '../src/modules/lives/lives.service.js'
 import { inWorkingHours, sweepAvailability } from '../src/modules/hosts/availability.js'
@@ -268,6 +269,96 @@ console.log('\nadmin control of host IDs')
   await call('PUT', '/admin/config/settings', A, cfg)
   await HostProfileEdit.deleteMany({ host: id })
   await User.updateOne({ _id: id }, { $set: { 'host.displayName': before }, $unset: { 'host.warnings': 1, 'host.edit': 1 } })
+}
+
+console.log('\ndata checks (client’s 10 data rules)')
+{
+  const A = (await call('POST', '/auth/admin/login', null, { email: 'admin@rebu.app', password: 'admin123' })).data.token
+  const { FeatureApproval } = await import('../src/modules/admin/dataChecks.routes.js')
+  const { SupportTicket } = await import('../src/modules/reports/reports.models.js')
+  await User.updateOne({ _id: id }, { $set: { 'host.calls': 0, 'host.busy': false, 'host.online': true } })
+  const run = async () => (await call('GET', '/admin/data-checks?days=30', A)).data
+  const byKey = (d, k) => d.checks.find(c => c.key === k)
+  let d = await run()
+  check('data checks: all 10 rules come back, numbered, with the client’s Hindi text', d.checks?.length === 10 && d.checks.every((c, i) => c.n === i + 1 && c.hi && c.title && c.how), d.checks?.map(c => c.key))
+  const cleanBefore = Object.fromEntries(d.checks.map(c => [c.key, c.count]))
+
+  // Plant one bad record for each money rule.
+  const old = new Date(Date.now() - 10 * 60000)
+  const wrongCall = await Call.create({ caller: fan._id, host: id, type: 'video', status: 'ended', rate: 40, minutes: 2, chargedCoins: 80, duration: 100, connectedAt: old, endedAt: new Date() })
+  const dblCall = await Call.create({ caller: fan._id, host: id, type: 'voice', status: 'ended', rate: 20, minutes: 1, chargedCoins: 20, duration: 40, connectedAt: old, endedAt: new Date() })
+  const ref = { kind: 'Call', id: dblCall._id }
+  const e1 = { host: id, source: 'voice', from: fan._id, coins: 20, gross: 10, commission: 5, agency: 0, net: 5, minutes: 1, ref }
+  await Earning.create([e1, e1])
+  await CoinTxn.create({ user: fan._id, type: 'call', coins: -20, balance: fan.coins, ref, title: 'test' })
+  const stuck = await Call.create({ caller: fan._id, host: id, type: 'video', status: 'connected', rate: 40, minutes: 1, chargedCoins: 40, connectedAt: old })
+  await Call.collection.updateOne({ _id: stuck._id }, { $set: { updatedAt: old } })
+  await User.updateOne({ _id: id }, { $set: { 'host.calls': 2, 'host.busy': true } })
+  const fanCoins = (await User.findById(fan._id)).coins
+  await User.updateOne({ _id: fan._id }, { $inc: { coins: 7 } }) // a balance change with no history entry
+  const badEarn = await Earning.create({ host: id, source: 'bonus', coins: 0, gross: 10, commission: 2, agency: 0, net: 9 })
+
+  d = await run()
+  const ids = k => (byKey(d, k).items || []).map(i => i.id)
+  check('rule 2: a call whose money rows don’t match is listed', byKey(d, 'server_record').status === 'attention' && ids('server_record').includes(String(wrongCall._id)), byKey(d, 'server_record').summary)
+  check('rule 3: a call credited twice is listed', byKey(d, 'no_double').status === 'attention' && ids('no_double').includes(String(dblCall._id)), byKey(d, 'no_double'))
+  check('rule 4: a call left “connected” is listed with an End call fix', byKey(d, 'disconnect').items.some(i => i.id === String(stuck._id) && i.fix?.kind === 'call'), byKey(d, 'disconnect').items)
+  check('rule 4: a host stuck as busy is listed with a Free her fix', byKey(d, 'disconnect').items.some(i => i.id === String(id) && i.fix?.kind === 'busy'))
+  check('rule 5: a wallet changed without a history entry is listed', ids('ledger').includes(String(fan._id)), byKey(d, 'ledger').items)
+  check('rule 7: an earning that doesn’t add up is listed', ids('host_statement').includes(String(badEarn._id)), byKey(d, 'host_statement').items)
+  check('top counter shows rules needing attention', d.attention >= 5, d.attention)
+
+  // Fixes
+  r = await call('POST', '/admin/data-checks/fix', A, { kind: 'busy', id: String(id) })
+  let hb = (await User.findById(id)).host
+  check('fix busy: her call count set to the real one (1 call open)', r.status === 200 && hb.calls === 1, { calls: hb.calls, busy: hb.busy })
+  r = await call('POST', '/admin/data-checks/fix', A, { kind: 'call', id: String(stuck._id) })
+  const st = await Call.findById(stuck._id)
+  check('fix call: the stuck call is ended and she is free again', r.status === 200 && st.status === 'ended' && st.endReason === 'admin' && (await User.findById(id)).host.calls === 0, st.status)
+  r = await call('POST', '/admin/data-checks/fix', A, { kind: 'call', id: String(stuck._id) })
+  check('fixing it twice → 409', r.status === 409)
+
+  // Rule 6: a user reports a coin entry; someone else’s record is refused.
+  const myTxn = await CoinTxn.findOne({ user: fan._id }).sort({ _id: -1 })
+  r = await call('POST', '/reports/support', fanT, { subject: 'Charged but call dropped', category: 'Payment issue', message: 'My call cut after a few seconds.', ref: { kind: 'CoinTxn', id: String(myTxn._id) } })
+  check('user reports a coin entry → ticket with the record attached, high priority', r.status === 201 && r.data.ticket.ref?.kind === 'CoinTxn' && !!r.data.ticket.ref.label && r.data.ticket.priority === 'high', r.data.ticket)
+  const otherTxn = await CoinTxn.findOne({ user: { $ne: fan._id } })
+  if (otherTxn) {
+    r = await call('POST', '/reports/support', fanT, { subject: 'Not mine', category: 'Payment issue', message: 'x', ref: { kind: 'CoinTxn', id: String(otherTxn._id) } })
+    check('…can’t attach someone else’s record → 404', r.status === 404)
+  }
+  d = await run()
+  check('rule 6: the complaint shows in Data checks', byKey(d, 'complaints').items.some(i => /Charged but call dropped/.test(i.title)), byKey(d, 'complaints').items)
+
+  // Rule 7: her statement adds up to the same balance as her wallet.
+  r = await call('GET', `/admin/hosts/${id}/statement?limit=500`, A)
+  const det = (await call('GET', `/admin/hosts/${id}`, A)).data
+  const t = r.data.totals
+  check('statement: earned and balance match her wallet', Math.abs(t.earned - det.balance.lifetime) < 0.01 && Math.abs(Math.max(0, t.balance - t.onHold) - det.balance.available) < 0.01, { t, bal: det.balance })
+  check('statement rows carry coins, commission, agency and net, newest first', r.data.items.length > 0 && r.data.items.filter(x => x.kind === 'earning').every(x => 'commission' in x && 'agency' in x) && new Date(r.data.items[0].at) >= new Date(r.data.items[r.data.items.length - 1].at))
+
+  // Rule 10: feature sign-off.
+  r = await call('GET', '/admin/data-checks/features', A)
+  const feat = r.data.items?.[0]
+  check('sign-off list starts with the delivered features, all in testing', r.data.items?.length >= 10 && r.data.items.every(x => x.status === 'testing'), r.data.items?.length)
+  r = await call('PATCH', `/admin/data-checks/features/${feat.id}`, A, { status: 'changes' })
+  check('asking for changes needs a note → 400', r.status === 400)
+  r = await call('PATCH', `/admin/data-checks/features/${feat.id}`, A, { status: 'approved', note: 'Tested on two phones' })
+  check('approve a feature → who and when recorded', r.data.feature?.status === 'approved' && r.data.feature.by && r.data.feature.at, r.data)
+  d = await run()
+  check('rule 10 summary counts the approval', /^1 of \d+ features approved/.test(byKey(d, 'approval').summary), byKey(d, 'approval').summary)
+
+  // Clean up the planted records.
+  await Promise.all([
+    Call.deleteMany({ _id: { $in: [wrongCall._id, dblCall._id, stuck._id] } }),
+    Earning.deleteMany({ $or: [{ 'ref.id': dblCall._id }, { _id: badEarn._id }] }),
+    CoinTxn.deleteMany({ 'ref.id': dblCall._id }),
+    User.updateOne({ _id: fan._id }, { $set: { coins: fanCoins } }),
+    SupportTicket.deleteMany({ user: fan._id, subject: 'Charged but call dropped' }),
+    FeatureApproval.deleteMany({}),
+  ])
+  d = await run()
+  check('after clean-up the money rules are back to how they were', ['server_record', 'no_double', 'disconnect', 'host_statement'].every(k => byKey(d, k).count === cleanBefore[k]), d.checks.map(c => [c.key, c.count]))
 }
 
 // Clean up

@@ -49,6 +49,8 @@ const ticketSchema = new Schema(
     fromName: String,
     subject: { type: String, required: true },
     category: { type: String, required: true },
+    // What the complaint is about (a recharge, a coin entry, a call, an earning, a payout), checked to be theirs.
+    ref: { kind: String, id: Schema.Types.ObjectId, label: String },
     priority: { type: String, enum: ['low', 'medium', 'high'], default: 'medium' },
     status: { type: String, enum: ['open', 'pending', 'closed'], default: 'open', index: true },
     assignee: { type: String, default: null },

@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { AlertTriangle, Ban, BadgeCheck, Building2, IndianRupee, Layers, Pencil, Percent, PowerOff, RotateCcw, ShieldOff, Star, UserX } from 'lucide-react'
+import { AlertTriangle, Ban, BadgeCheck, Building2, Download, IndianRupee, Layers, Pencil, Percent, PowerOff, RotateCcw, ShieldOff, Star, UserX } from 'lucide-react'
 import { useStore } from '../../hooks/useStore'
 import { useToast } from '../../hooks/useToast'
-import { useApi } from '../../hooks/useApi'
+import { serverTable, useApi, usePaging } from '../../hooks/useApi'
 import { api, errorText } from '../../api/client'
 import { canAccess } from '../../routes/nav'
 import {
@@ -33,7 +33,7 @@ import {
 import { CategoryChip } from '../../components/LevelChips'
 import { TrendChart } from '../../components/charts'
 import { categoryOf } from '../../utils/levels'
-import { ago, date, dateTime, dayLabel, duration, inr, label, ms, num, pct } from '../../utils/format'
+import { ago, date, dateTime, dayLabel, duration, exportCsv, inr, label, ms, num, pct } from '../../utils/format'
 
 const capOf = (levels, level) => levels.find(l => l.level === level)?.maxRate ?? Infinity
 
@@ -423,6 +423,106 @@ function PerformanceTab({ id }) {
   )
 }
 
+const ST_STATUS = { settled: null, review: 'On hold', reversed: 'Reversed', requested: 'Requested', processing: 'Processing', paid: 'Paid', rejected: 'Rejected' }
+
+/** Every earning and payout, newest first, with what she had after each. */
+function StatementTab({ id, name }) {
+  const toast = useToast()
+  const pg = usePaging({}, 25)
+  const res = useApi(`/admin/hosts/${id}/statement`, pg.query)
+  const t = res.data?.totals
+  const exportAll = async () => {
+    try {
+      const out = []
+      for (let page = 1; page <= 100; page += 1) {
+        const r = await api.get(`/admin/hosts/${id}/statement`, { page, limit: 100 })
+        out.push(...r.items)
+        if (page >= r.pages) break
+      }
+      exportCsv(`rebu-statement-${name.replace(/\W+/g, '-').toLowerCase()}.csv`, out, [
+        { label: 'Date', value: r => new Date(r.at).toISOString() },
+        { label: 'Item', value: r => r.title },
+        { label: 'Details', value: r => r.sub },
+        { label: 'Coins', value: r => r.coins ?? '' },
+        { label: 'Gross (INR)', value: r => r.gross ?? '' },
+        { label: 'REBU commission (INR)', value: r => r.commission ?? '' },
+        { label: 'Commission %', value: r => r.commissionPct ?? '' },
+        { label: 'Agency cut (INR)', value: r => r.agency ?? '' },
+        { label: 'Amount (INR)', value: r => r.amount },
+        { label: 'Balance after (INR)', value: r => r.balance },
+        { label: 'Status', value: r => r.status },
+      ])
+    } catch (e) {
+      toast(errorText(e), 'error')
+    }
+  }
+  return (
+    <div className="a-stack">
+      {t ? (
+        <div className="a-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+          <Stat label="Users paid" value={`${num(t.coins)} coins`} sub={`${inr(t.gross)} gross`} />
+          <Stat label="REBU commission" value={inr(t.commission)} />
+          <Stat label="Agency cut" value={inr(t.agency)} />
+          <Stat label="She earned" value={inr(t.earned)} sub="net, all time" />
+          <Stat label="Withdrawn" value={inr(t.withdrawn)} sub="paid or on the way" />
+          <Stat label="Balance" value={inr(t.balance)} sub={t.onHold ? `${inr(t.onHold)} on hold` : 'nothing on hold'} />
+        </div>
+      ) : null}
+      <Card
+        padded={false}
+        title="Statement"
+        subtitle="Gross − REBU commission − agency cut = her amount. Reversed earnings and rejected payouts don’t change the balance."
+        actions={
+          <Button size="sm" icon={Download} disabled={!res.data?.total} onClick={exportAll}>
+            Export CSV
+          </Button>
+        }
+      >
+        <DataTable
+          rows={res.data?.items}
+          {...serverTable(pg, res)}
+          columns={[
+            { key: 'at', label: 'Date', render: r => <span className="a-nowrap">{dateTime(r.at)}</span> },
+            {
+              key: 'title',
+              label: 'Item',
+              render: r => (
+                <span style={{ display: 'block', minWidth: 190 }}>
+                  <b className="a-strong">{r.title}</b>
+                  {r.sub ? <span className="a-small a-muted" style={{ display: 'block' }}>{r.sub}</span> : null}
+                </span>
+              ),
+            },
+            { key: 'coins', label: 'Coins', align: 'right', render: r => (r.coins != null ? num(r.coins) : '') },
+            { key: 'gross', label: 'Gross', align: 'right', render: r => (r.gross != null ? inr(r.gross) : '') },
+            {
+              key: 'commission',
+              label: 'Commission',
+              align: 'right',
+              render: r => (r.commission != null ? <span className="a-nowrap">−{inr(r.commission)}{r.commissionPct != null ? <span className="a-muted"> · {r.commissionPct}%</span> : null}</span> : ''),
+            },
+            { key: 'agency', label: 'Agency', align: 'right', render: r => (r.agency ? `−${inr(r.agency)}` : '') },
+            {
+              key: 'amount',
+              label: 'Amount',
+              align: 'right',
+              render: r => (
+                <b className={r.amount < 0 ? 'a-strong' : 'a-strong a-success'} style={r.counts ? undefined : { textDecoration: 'line-through', opacity: 0.6 }}>
+                  {r.amount > 0 ? '+' : r.amount < 0 ? '−' : ''}
+                  {inr(Math.abs(r.amount))}
+                </b>
+              ),
+            },
+            { key: 'balance', label: 'Balance', align: 'right', render: r => inr(r.balance) },
+            { key: 'status', label: '', render: r => (ST_STATUS[r.status] ? <Badge tone={r.status === 'review' || r.status === 'requested' || r.status === 'processing' ? 'warning' : r.status === 'paid' ? 'success' : 'neutral'}>{ST_STATUS[r.status]}</Badge> : null) },
+          ]}
+          empty={<Empty title="Nothing yet" text="Her earnings and payouts will show here." />}
+        />
+      </Card>
+    </div>
+  )
+}
+
 export default function HostDetailPage() {
   const { id } = useParams()
   const res = useApi(`/admin/hosts/${id}`)
@@ -580,6 +680,7 @@ function HostDetail({ d, reload }) {
         tabs={[
           { value: 'overview', label: 'Overview' },
           { value: 'performance', label: 'Performance' },
+          { value: 'statement', label: 'Statement' },
           { value: 'calls', label: 'Calls', count: calls.length },
           { value: 'lives', label: 'Lives', count: lives.length },
           { value: 'payouts', label: 'Payouts', count: payouts.length },
@@ -700,6 +801,7 @@ function HostDetail({ d, reload }) {
       ) : null}
 
       {tab === 'performance' ? <PerformanceTab id={id} /> : null}
+      {tab === 'statement' ? <StatementTab id={id} name={h.name} /> : null}
 
       {tab === 'calls' ? (
         <Card padded={false} subtitle={`${inr(callNet)} host net across ${num(calls.length)} calls`}>

@@ -4,6 +4,7 @@ import {
   BellRing,
   Building2,
   CircleDollarSign,
+  ClipboardCheck,
   Coins,
   CircleUserRound,
   Crown,
@@ -155,6 +156,7 @@ export const NAV = [
       { to: '/admin/settings', label: 'App settings', icon: Settings, page: 'settings', end: true },
       { to: '/admin/settings/admins', label: 'Sub-admins & roles', icon: ShieldCheck, page: 'admins' },
       { to: '/admin/settings/audit', label: 'Audit log', icon: ScrollText, page: 'audit' },
+      { to: '/admin/data-checks', label: 'Data checks', icon: ClipboardCheck, page: 'data_checks' },
     ],
   },
 ]

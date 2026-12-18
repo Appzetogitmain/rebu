@@ -14,7 +14,7 @@ import { audit } from '../audit/audit.model.js'
 import { User, hostCategoryOf } from '../users/user.model.js'
 import { Call } from '../calls/call.model.js'
 import { Live } from '../lives/live.model.js'
-import { Earning } from '../earnings/earnings.models.js'
+import { Earning, Withdrawal } from '../earnings/earnings.models.js'
 import { HostProfileEdit } from '../hosts/hosts.models.js'
 import { hostLevel, istDayStart } from '../hosts/hosts.service.js'
 import { hostIdOf, performanceOf } from '../hosts/dashboard.routes.js'
@@ -130,6 +130,67 @@ hostControlAdmin.get(
   '/:id/performance',
   requireAdmin(Admin, 'hosts', 'host_performance'),
   ah(async (req, res) => res.json(await performanceOf(await loadHost(req.params.id), req.query.period))),
+)
+
+// ---- Her statement: every earning and payout, newest first, with the balance after each --------
+const SOURCE = { video: 'Video call', voice: 'Audio call', chat: 'Messages', gift: 'Gift', ticket: 'Live ticket', bonus: 'Bonus / adjustment' }
+hostControlAdmin.get(
+  '/:id/statement',
+  requireAdmin(Admin, 'hosts'),
+  ah(async (req, res) => {
+    const u = await loadHost(req.params.id)
+    const [earn, wds] = await Promise.all([
+      Earning.find({ host: u._id }, { source: 1, fromName: 1, coins: 1, gross: 1, commission: 1, commissionPct: 1, agency: 1, net: 1, minutes: 1, detail: 1, status: 1, createdAt: 1, ref: 1 }).lean(),
+      Withdrawal.find({ host: u._id }, { amount: 1, fee: 1, net: 1, status: 1, method: 1, utr: 1, createdAt: 1 }).lean(),
+    ])
+    const rows = [
+      ...earn.map(e => ({
+        id: String(e._id),
+        kind: 'earning',
+        at: e.createdAt,
+        title: SOURCE[e.source] || e.source,
+        sub: [e.fromName, e.detail].filter(Boolean).join(' · '),
+        coins: e.coins,
+        gross: r2(e.gross),
+        commission: r2(e.commission),
+        commissionPct: e.commissionPct ?? null,
+        agency: r2(e.agency),
+        amount: r2(e.net),
+        status: e.status,
+        // Reversed earnings don't count; ones under review are held back from what she can withdraw.
+        counts: e.status !== 'reversed',
+      })),
+      ...wds.map(w => ({
+        id: String(w._id),
+        kind: 'withdrawal',
+        at: w.createdAt,
+        title: 'Withdrawal',
+        sub: [w.method?.label, w.utr ? `UTR ${w.utr}` : null, w.fee ? `fee ₹${r2(w.fee)}` : null].filter(Boolean).join(' · '),
+        amount: -r2(w.amount),
+        status: w.status,
+        counts: w.status !== 'rejected',
+      })),
+    ].sort((a, b) => new Date(a.at) - new Date(b.at))
+    let bal = 0
+    for (const r of rows) {
+      if (r.counts) bal = r2(bal + r.amount)
+      r.balance = bal
+    }
+    const sum = (k, pred) => r2(rows.filter(pred).reduce((n, r) => n + (r[k] || 0), 0))
+    const totals = {
+      coins: sum('coins', r => r.kind === 'earning' && r.counts),
+      gross: sum('gross', r => r.kind === 'earning' && r.counts),
+      commission: sum('commission', r => r.kind === 'earning' && r.counts),
+      agency: sum('agency', r => r.kind === 'earning' && r.counts),
+      earned: sum('amount', r => r.kind === 'earning' && r.counts),
+      withdrawn: -sum('amount', r => r.kind === 'withdrawal' && r.counts),
+      onHold: sum('amount', r => r.kind === 'earning' && r.status === 'review'),
+      balance: bal,
+    }
+    const pg = paging(req.query)
+    rows.reverse()
+    res.json({ totals, ...paged(rows.slice(pg.skip, pg.skip + pg.limit), rows.length, pg) })
+  }),
 )
 
 // ---- Per-host controls ---------------------------------------------------------------------------
