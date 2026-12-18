@@ -12,6 +12,7 @@ import { colors, fonts, radius } from '../../theme';
 import { post } from '../../api/client';
 import Txt from '../../components/Txt';
 import Button from '../../components/Button';
+import Sheet from '../../components/Sheet';
 import {
   Card,
   Empty,
@@ -115,6 +116,7 @@ export function DashWalletScreen({ navigation }) {
               <Txt style={kit.plus}>{rupees(p?.net)}</Txt>
             </View>
           </Card>
+          {w.rules ? <EarnRulesCard rules={w.rules} /> : null}
           <Button
             title="Withdraw money"
             onPress={() => navigation.navigate('DashWithdrawals')}
@@ -127,6 +129,136 @@ export function DashWalletScreen({ navigation }) {
         </>
       ) : null}
     </Page>
+  );
+}
+
+/** ₹ per coin: 0.48 → "₹0.48", 0.432 → "₹0.432" (keeps the third decimal only when it matters). */
+const perCoin = n => {
+  const v = Number(n) || 0;
+  return `₹${v.toFixed(Math.round(v * 1000) % 10 ? 3 : 2)}`;
+};
+const pct = n => `${Number.isInteger(Number(n)) ? n : Number(n).toFixed(1)}%`;
+
+/** How coins become rupees for this host (from the server, so her level, own commission and agency are included). */
+function EarnRulesCard({ rules }) {
+  const { coinInr, sources = [], perMinute = {}, agency } = rules;
+  const examples = [
+    ['video', 'Your video call'],
+    ['voice', 'Your audio call'],
+  ].filter(([k]) => perMinute[k]?.coins > 0);
+  return (
+    <Card title="How your earnings work">
+      <Txt style={kit.muted}>
+        Users pay you in coins. Every coin is worth {rupees(coinInr)}. REBU
+        keeps its commission
+        {agency
+          ? `, ${agency.name} gets ${agency.cutPct}% of your part`
+          : ''}{' '}
+        and the rest is yours.
+      </Txt>
+      <Line label="1 coin" value={rupees(coinInr)} strong />
+      <Txt style={styles.rulesHead}>What you get</Txt>
+      {sources.map(s => (
+        <Line
+          key={s.key}
+          label={`${s.label} · REBU ${pct(s.commissionPct)}`}
+          value={`${perCoin(s.perCoin)} / coin`}
+        />
+      ))}
+      {examples.map(([k, label], i) => (
+        <Line
+          key={k}
+          label={`${label} · ${count(perMinute[k].coins)} coins/min`}
+          value={`${rupees(perMinute[k].net)} / min`}
+          last={i === examples.length - 1}
+        />
+      ))}
+      <Txt style={kit.note}>
+        {rules.customCommission
+          ? 'REBU has set a special commission for you; it is already used above. '
+          : ''}
+        Bonuses from REBU have no commission. Tap any line in Transaction
+        history to see exactly how it was worked out.
+      </Txt>
+    </Card>
+  );
+}
+
+/** One transaction, worked out step by step. */
+function BreakdownSheet({ tx, onClose }) {
+  const b = tx?.breakdown;
+  let lines = [];
+  if (tx && b && tx.type === 'withdrawal') {
+    lines = [
+      ['You asked for', rupees(b.amount)],
+      b.fee > 0
+        ? [
+            `Fee (${pct(Math.round((b.fee / b.amount) * 1000) / 10)})`,
+            rupees(-b.fee),
+          ]
+        : null,
+      ['Sent to your account', rupees(b.net), true],
+      b.method ? ['To', b.method] : null,
+      b.utr ? ['Bank reference (UTR)', b.utr] : null,
+    ];
+  } else if (tx && b && b.coins > 0 && b.commission > 0) {
+    lines = [
+      [
+        `User paid ${count(b.coins)} coins`,
+        `${count(b.coins)} × ${rupees(b.gross / b.coins)} = ${rupees(b.gross)}`,
+      ],
+      [
+        `REBU commission${
+          b.commissionPct != null ? ` (${pct(b.commissionPct)})` : ''
+        }`,
+        rupees(-b.commission),
+      ],
+      b.agency > 0 ? ['Your agency’s share', rupees(-b.agency)] : null,
+      ['You earned', rupees(b.net), true],
+    ];
+  } else if (tx && b) {
+    lines = [
+      [
+        tx.type === 'bonus'
+          ? 'Bonus from REBU (no commission)'
+          : b.net < 0
+          ? 'Deducted by REBU'
+          : 'Added by REBU',
+        rupees(b.net),
+        true,
+      ],
+    ];
+  }
+  lines = lines.filter(Boolean);
+  return (
+    <Sheet visible={!!tx} onClose={onClose} title={tx?.title || ''}>
+      {tx ? (
+        <View>
+          <Txt style={kit.muted}>
+            {[tx.detail, dateTime(tx.at), `ID ${tx.txnId}`]
+              .filter(Boolean)
+              .join(' · ')}
+          </Txt>
+          <View style={styles.breakdown}>
+            {lines.map(([label, value, strong], i) => (
+              <Line
+                key={label}
+                label={label}
+                value={value}
+                strong={strong}
+                last={i === lines.length - 1}
+              />
+            ))}
+          </View>
+          {tx.type !== 'withdrawal' && b?.coins > 0 ? (
+            <Txt style={kit.note}>
+              Worked out when you earned it, so later price changes don’t change
+              it. Something looks wrong? Help & Support → Payment issue.
+            </Txt>
+          ) : null}
+        </View>
+      ) : null}
+    </Sheet>
   );
 }
 
@@ -152,6 +284,7 @@ const STATUS_TONE = {
 
 export function DashTransactionsScreen() {
   const [filter, setFilter] = useState('all');
+  const [sel, setSel] = useState(null);
   const list = usePaged(`/host/dash/transactions?filter=${filter}`);
   return (
     <Page
@@ -180,9 +313,15 @@ export function DashTransactionsScreen() {
       <Card>
         {list.items.length ? (
           list.items.map((t, i) => (
-            <View
+            <Pressable
               key={t.id}
-              style={[styles.tx, i < list.items.length - 1 && styles.border]}
+              disabled={!t.breakdown}
+              onPress={() => setSel(t)}
+              style={({ pressed }) => [
+                styles.tx,
+                i < list.items.length - 1 && styles.border,
+                pressed && styles.pressed,
+              ]}
             >
               <View style={kit.row}>
                 <Txt style={[kit.strong, kit.flex]}>{t.title}</Txt>
@@ -204,7 +343,7 @@ export function DashTransactionsScreen() {
                   {t.status}
                 </Txt>
               </View>
-            </View>
+            </Pressable>
           ))
         ) : (
           <Empty
@@ -217,6 +356,10 @@ export function DashTransactionsScreen() {
         )}
         <MoreButton list={list} />
       </Card>
+      {list.items.some(t => t.breakdown) ? (
+        <Txt style={kit.note}>Tap a line to see how it was worked out.</Txt>
+      ) : null}
+      <BreakdownSheet tx={sel} onClose={() => setSel(null)} />
     </Page>
   );
 }
@@ -640,6 +783,16 @@ const styles = StyleSheet.create({
   chipText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.text },
   chipTextOn: { color: colors.white },
   tx: { paddingVertical: 10, gap: 3 },
+  pressed: { opacity: 0.6 },
+  breakdown: { marginTop: 10 },
+  rulesHead: {
+    fontFamily: fonts.bold,
+    fontSize: 12,
+    color: colors.textMuted,
+    marginTop: 10,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
   border: {
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.borderStrong,

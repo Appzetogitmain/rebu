@@ -11,7 +11,7 @@ import { Call } from '../calls/call.model.js'
 import { Live } from '../lives/live.model.js'
 import { Agency, HostApplication } from './hosts.models.js'
 import { Earning, Withdrawal } from '../earnings/earnings.models.js'
-import { hostBalance } from '../wallet/economy.service.js'
+import { hostBalance, splitEarning } from '../wallet/economy.service.js'
 import { getConfig } from '../config/config.service.js'
 import { hostLevel, istDayKey, istDayStart } from './hosts.service.js'
 import './availability.js' // working hours + auto-offline sweep
@@ -311,6 +311,52 @@ dashRoutes.get(
 )
 
 // ---- 6  Wallet ---------------------------------------------------------------------
+const EARN_SOURCES = [
+  ['video', 'Video calls'],
+  ['voice', 'Audio calls'],
+  ['chat', 'Messages'],
+  ['gift', 'Gifts'],
+  ['ticket', 'Live tickets'],
+]
+
+/**
+ * How this host's coins turn into rupees, worked out with the same splitEarning() that pays her,
+ * so her level discount, her own commission (if REBU set one) and her agency's cut are all included.
+ */
+async function earnRules(user) {
+  const h = user.host || {}
+  const { economy } = getConfig()
+  const agencyDoc = h.agencyId ? await Agency.findById(h.agencyId, { name: 1, cut: 1, companyPct: 1, status: 1 }).lean() : null
+  const level = h.levelOverride || h.level || 1
+  const sources = EARN_SOURCES.map(([key, label]) => {
+    const s = splitEarning({ source: key, coins: 100, agency: agencyDoc, level, commissionPct: h.commissionPct ?? null })
+    const share = s.gross - s.commission
+    return {
+      key,
+      label,
+      commissionPct: s.commissionPct, // REBU's %
+      agencyPct: share > 0 ? r2((s.agency / share) * 100) : 0, // agency's % of her part
+      keepPct: s.gross > 0 ? r2((s.net / s.gross) * 100) : 0, // what she keeps, of the full value
+      perCoin: Math.round(s.net * 100) / 10000, // ₹ she gets per coin (net of 100 coins / 100)
+    }
+  })
+  const perMinute = k => {
+    const coins = h.rates?.[k] || 0
+    const s = splitEarning({ source: k, coins, agency: agencyDoc, level, commissionPct: h.commissionPct ?? null })
+    return { coins, gross: s.gross, net: s.net }
+  }
+  const paysAgency = agencyDoc && agencyDoc.status !== 'suspended'
+  return {
+    coinInr: economy.coinInr,
+    sources,
+    perMinute: { video: perMinute('video'), voice: perMinute('voice') },
+    agency: paysAgency ? { name: agencyDoc.name, cutPct: agencyDoc.cut ?? economy.agencyCut } : null,
+    customCommission: typeof h.commissionPct === 'number',
+    bonusNote: 'Bonuses from REBU have no commission.',
+  }
+}
+
+
 dashRoutes.get(
   '/wallet',
   ah(async (req, res) => {
@@ -323,6 +369,7 @@ dashRoutes.get(
       incomeBy(id, rangeOf({ range: 'all' })),
     ])
     const { economy } = getConfig()
+    const rules = await earnRules(req.user)
     res.json({
       balance: { total: balance.lifetime - balance.withdrawn, available: balance.available, pending: r2(balance.onHold + balance.pendingPayout), onHold: balance.onHold, pendingPayout: balance.pendingPayout, withdrawn: balance.withdrawn, lifetime: balance.lifetime },
       today,
@@ -330,6 +377,7 @@ dashRoutes.get(
       month,
       all,
       minWithdraw: economy.minWithdraw,
+      rules,
     })
   }),
 )
@@ -367,6 +415,8 @@ dashRoutes.get(
         title: e.net < 0 ? 'Deducted by REBU' : e.source === 'bonus' && e.fromName !== 'REBU' && !e.from ? (e.detail || 'Bonus') : TX_TITLES[e.source] || 'Earning',
         detail: [e.fromName && e.source !== 'bonus' ? `From ${e.fromName}` : null, e.detail, e.minutes ? `${e.minutes} min` : null].filter(Boolean).join(' · '),
         amount: r2(e.net),
+        // How this line was worked out (stored when it was earned, so later price changes don't alter it).
+        breakdown: { coins: e.coins || 0, gross: r2(e.gross), commission: r2(e.commission), commissionPct: e.commissionPct ?? null, agency: r2(e.agency), net: r2(e.net) },
         status: e.status === 'review' ? 'on hold' : e.status === 'reversed' ? 'reversed' : 'completed',
         at: e.createdAt,
       })),
@@ -378,6 +428,7 @@ dashRoutes.get(
         title: 'Withdrawal',
         detail: [w.method?.label, w.utr ? `UTR ${w.utr}` : null, w.note].filter(Boolean).join(' · '),
         amount: -r2(w.amount),
+        breakdown: { amount: r2(w.amount), fee: r2(w.fee), net: r2(w.net), method: w.method?.label || '', utr: w.utr || '' },
         status: w.status === 'requested' ? 'pending' : w.status === 'paid' ? 'paid' : w.status,
         at: w.createdAt,
       })),

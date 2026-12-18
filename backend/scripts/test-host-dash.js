@@ -85,9 +85,26 @@ r = await call('GET', '/host/dash/wallet', T)
 const by = r.data.all.by
 check('wallet: income split audio / video / live / gift / message / bonus', near(by.audio, eA.net) && near(by.video, eV.net) && near(by.live, eL.net) && near(by.gift, eG.net) && near(by.message, eM.net) && near(by.bonus, eB.net), by)
 check('wallet: today = all (everything is today), pending includes the withdrawal', near(r.data.today.net, r.data.all.net) && near(r.data.balance.pendingPayout, 5) && r.data.minWithdraw === getConfig().economy.minWithdraw, r.data.balance)
+{
+  const ru = r.data.rules || {}
+  const v = ru.sources?.find(s => s.key === 'video'), g = ru.sources?.find(s => s.key === 'gift')
+  const keep = s => (100 - s.commissionPct) * (1 - s.agencyPct / 100)
+  check('wallet rules: coin value, every paid source, agency 10% of her part', ru.coinInr === getConfig().economy.coinInr && ru.sources.length === 5 && ru.agency?.cutPct === 10 && v.agencyPct === 10 && g.agencyPct === 10, ru)
+  check('wallet rules: keep % and ₹ per coin follow commission and agency', ru.sources.every(s => near(s.keepPct, keep(s)) && Math.abs(s.perCoin - (ru.coinInr * s.keepPct) / 100) < 0.001) && v.commissionPct === getConfig().economy.commission.video, ru.sources)
+  const pm = ru.perMinute.video
+  check('wallet rules: her own per-minute rate in ₹', pm.coins > 0 && near(pm.gross, pm.coins * ru.coinInr) && Math.abs(pm.net - pm.coins * v.perCoin) < 0.02, pm)
+}
 
 r = await call('GET', '/host/dash/transactions?filter=all', T)
 check('transactions: earnings + withdrawal, each with an ID and status', r.data.total === 7 && r.data.items.some(t => t.type === 'withdrawal' && t.amount === -5 && t.status === 'pending') && r.data.items.every(t => t.txnId && t.status && t.at), r.data.items?.map(t => [t.title, t.amount, t.status]))
+{
+  const earnRows = r.data.items.filter(t => t.type !== 'withdrawal')
+  check('transactions: each earning shows how it was worked out (value − commission − agency = earned)', earnRows.length === 6 && earnRows.every(t => t.breakdown && near(t.breakdown.gross - t.breakdown.commission - t.breakdown.agency, t.amount) && near(t.breakdown.net, t.amount)), earnRows.map(t => [t.type, t.breakdown]))
+  const call1 = earnRows.find(t => t.type === 'video')
+  check('transactions: a call line keeps its coins and commission %', call1.breakdown.coins > 0 && near(call1.breakdown.gross, call1.breakdown.coins * getConfig().economy.coinInr) && typeof call1.breakdown.commissionPct === 'number', call1.breakdown)
+  const wdRow = r.data.items.find(t => t.type === 'withdrawal')
+  check('transactions: a withdrawal shows amount, fee and what is sent', near(wdRow.breakdown.amount, 5) && near(wdRow.breakdown.amount - wdRow.breakdown.fee, wdRow.breakdown.net), wdRow.breakdown)
+}
 r = await call('GET', '/host/dash/transactions?filter=withdrawal', T)
 check('filter: withdrawals only', r.data.items.length === 1 && r.data.items[0].type === 'withdrawal')
 r = await call('GET', '/host/dash/transactions?filter=gift', T)
