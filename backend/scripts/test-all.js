@@ -51,6 +51,7 @@ const suites = [
   ['social (moments, store, tasks, families, notifications)', () => withServer('rebu_it_social', 4205, {}, () => run('node', ['scripts/test-social.js'], { PORT: '4205', MONGO_URI: uri('rebu_it_social') }))],
   ['economy controls', () => withServer('rebu_it_econ', 4206, { RAZORPAY_KEY_ID: '', RAZORPAY_KEY_SECRET: '' }, () => run('node', ['scripts/test-economy-controls.js'], { API: 'http://127.0.0.1:4206', MONGO_URI: uri('rebu_it_econ') }))],
   ['host dashboard', () => withServer('rebu_it_dash', 4207, {}, () => run('node', ['scripts/test-host-dash.js'], { API: 'http://127.0.0.1:4207', MONGO_URI: uri('rebu_it_dash') }))],
+  ['admin ↔ app sync', () => withServer('rebu_it_sync', 4208, {}, () => run('node', ['scripts/test-admin-sync.js'], { API: 'http://127.0.0.1:4208', MONGO_URI: uri('rebu_it_sync') }))],
   ['admin + reports', () => withServer('rebu_it_admin', 4204, {}, () => run('node', ['scripts/test-admin.js'], { API: 'http://127.0.0.1:4204', MONGO_URI: uri('rebu_it_admin') }))],
 ]
 

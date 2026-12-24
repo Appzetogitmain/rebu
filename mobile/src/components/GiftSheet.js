@@ -14,6 +14,7 @@ import GiftArt from './GiftArt';
 const TAB_ORDER = ['Popular', 'Love', 'Premium', 'Luxury', 'Royal', 'Festival'];
 const QUICK = [1, 10, 50, 100];
 import { post } from '../api/client';
+import { featureOn } from '../utils/appSettings';
 
 export default function GiftSheet({
   visible,
@@ -98,6 +99,20 @@ export default function GiftSheet({
     }
     setError('Pick who to send it to.');
   };
+
+  if (!featureOn(config, 'gifts')) {
+    return (
+      <Sheet visible={visible} onClose={onClose} title="Send a gift" dark={dark}>
+        <Txt
+          variant="body"
+          center
+          color={dark ? 'rgba(255,255,255,0.7)' : colors.textMuted}
+        >
+          Gifts are turned off right now.
+        </Txt>
+      </Sheet>
+    );
+  }
 
   return (
     <Sheet

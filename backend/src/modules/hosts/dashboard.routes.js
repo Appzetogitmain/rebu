@@ -4,6 +4,7 @@
 import { Router } from 'express'
 import mongoose from 'mongoose'
 import { z } from 'zod'
+import { toAdmins } from '../../core/realtime.js'
 import { ah, paged, paging, parse } from '../../core/http.js'
 import { badRequest } from '../../core/errors.js'
 import { User, hostCategoryOf } from '../users/user.model.js'
@@ -428,7 +429,17 @@ dashRoutes.get(
         title: 'Withdrawal',
         detail: [w.method?.label, w.utr ? `UTR ${w.utr}` : null, w.note].filter(Boolean).join(' · '),
         amount: -r2(w.amount),
-        breakdown: { amount: r2(w.amount), fee: r2(w.fee), net: r2(w.net), method: w.method?.label || '', utr: w.utr || '' },
+        breakdown: {
+          amount: r2(w.amount),
+          tds: r2(w.tds ?? 0),
+          tdsPct: w.tdsPct ?? 0,
+          transferFee: r2(w.transferFee ?? 0),
+          transferFeePct: w.transferFeePct ?? 0,
+          fee: r2(w.fee),
+          net: r2(w.net),
+          method: w.method?.label || '',
+          utr: w.utr || '',
+        },
         status: w.status === 'requested' ? 'pending' : w.status === 'paid' ? 'paid' : w.status,
         at: w.createdAt,
       })),
@@ -669,6 +680,7 @@ dashRoutes.patch(
       h.schedule = { ...s, lastState: undefined }
     }
     await req.user.save()
+    toAdmins('user:updated', { id: String(req.user._id) })
     res.json(availOut(h))
   }),
 )

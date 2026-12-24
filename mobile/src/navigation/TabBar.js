@@ -12,6 +12,7 @@ import {
   MessageCircleMore,
   Search,
   ThumbsUp,
+  UserRound,
   Video,
 } from 'lucide-react-native';
 import { colors, fonts } from '../theme';
@@ -25,6 +26,7 @@ const TABS = {
   AudioRooms: { label: 'Audio', icon: AudioLines, fill: false },
   Chats: { label: 'Chat', icon: MessageCircleMore, fill: true },
   HostMenu: { label: 'Menu', icon: LayoutGrid, fill: false }, // hosts only: Host Dashboard
+  MeTab: { label: 'Me', icon: UserRound, fill: false }, // users only: profile + Log out
 };
 const LINE_W = 28;
 

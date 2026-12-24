@@ -37,7 +37,9 @@ export const DEFAULT_CONFIG = {
     coinInr: 0.8,
     commission: { video: 40, voice: 40, chat: 50, gift: 50, ticket: 40, bonus: 0 },
     agencyCut: 10,
-    withdrawFee: 2,
+    tdsPct: 0, // % TDS deducted from every withdrawal (admin-controlled)
+    transferFeePct: 2, // % transfer fee deducted from every withdrawal (admin-controlled)
+    withdrawFee: 2, // derived legacy sum (tdsPct + transferFeePct) for older apps
     minWithdraw: 500,
     maxWithdrawPerDay: 50000,
     payoutTime: '24–48 hours',

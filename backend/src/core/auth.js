@@ -25,6 +25,25 @@ const bearer = req => {
   return h.startsWith('Bearer ') ? h.slice(7) : null
 }
 
+/**
+ * Throws 403 for banned or suspended accounts. A suspension whose time is up is
+ * lifted here (host block included), so she's back in lists without an admin.
+ */
+export async function assertNotBlocked(user) {
+  if (user.status === 'banned') throw forbidden('This account has been banned.')
+  if (user.status !== 'suspended') return
+  if (!user.suspendedUntil || user.suspendedUntil > new Date()) throw forbidden('This account is suspended.')
+  const host = user.host?.status === 'suspended' ? { 'host.status': 'active' } : {}
+  await user.constructor.updateOne(
+    { _id: user._id, status: 'suspended', suspendedUntil: user.suspendedUntil },
+    { $set: { status: 'active', statusReason: '', suspendedUntil: null, ...host } },
+  )
+  user.status = 'active'
+  user.statusReason = ''
+  user.suspendedUntil = null
+  if (host['host.status']) user.host.status = 'active'
+}
+
 /** Loads req.user (a full User document) or 401s. Blocked accounts get 403. */
 export function requireUser(User) {
   return async (req, res, next) => {
@@ -34,10 +53,7 @@ export function requireUser(User) {
       const { sub } = verifyToken(token, 'user')
       const user = await User.findById(sub)
       if (!user) throw unauthorized()
-      if (user.status === 'banned') throw forbidden('This account has been banned.')
-      if (user.status === 'suspended' && (!user.suspendedUntil || user.suspendedUntil > new Date())) {
-        throw forbidden('This account is suspended.')
-      }
+      await assertNotBlocked(user)
       req.user = user
       next()
     } catch (e) {

@@ -189,9 +189,30 @@ function BreakdownSheet({ tx, onClose }) {
   const b = tx?.breakdown;
   let lines = [];
   if (tx && b && tx.type === 'withdrawal') {
+    const hasSplit = b.tds > 0 || b.transferFee > 0 || !b.fee;
     lines = [
       ['You asked for', rupees(b.amount)],
-      b.fee > 0
+      hasSplit
+        ? [
+            `TDS (${pct(
+              b.tdsPct ??
+                (b.amount ? Math.round(((b.tds || 0) / b.amount) * 1000) / 10 : 0),
+            )})`,
+            rupees(-(b.tds || 0)),
+          ]
+        : null,
+      hasSplit
+        ? [
+            `Transfer fee (${pct(
+              b.transferFeePct ??
+                (b.amount
+                  ? Math.round(((b.transferFee || 0) / b.amount) * 1000) / 10
+                  : 0),
+            )})`,
+            rupees(-(b.transferFee || 0)),
+          ]
+        : null,
+      !hasSplit && b.fee > 0
         ? [
             `Fee (${pct(Math.round((b.fee / b.amount) * 1000) / 10)})`,
             rupees(-b.fee),
@@ -470,7 +491,13 @@ export function DashWithdrawalsScreen({ navigation }) {
               </View>
               <Txt style={kit.muted}>
                 {x.method?.label || (x.method?.kind === 'upi' ? 'UPI' : 'Bank')}{' '}
-                · fee {rupees(x.fee)} · you get {rupees(x.net)}
+                ·{' '}
+                {x.tds > 0 || x.transferFee > 0 || !x.fee
+                  ? `TDS ${rupees(x.tds || 0)} · Transfer fee ${rupees(
+                      x.transferFee || 0,
+                    )}`
+                  : `fee ${rupees(x.fee)}`}{' '}
+                · you get {rupees(x.net)}
               </Txt>
               <Txt style={kit.muted}>
                 Requested {dateTime(x.createdAt)}

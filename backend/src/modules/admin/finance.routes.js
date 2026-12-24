@@ -201,12 +201,29 @@ financeAdmin.get(
     const [rows, total, totals] = await Promise.all([
       Withdrawal.find(f).sort(sort).skip(pg.skip).limit(pg.limit).lean(),
       Withdrawal.countDocuments(f),
-      Withdrawal.aggregate([{ $match: base }, { $group: { _id: '$status', count: { $sum: 1 }, amount: { $sum: '$amount' }, net: { $sum: '$net' } } }]),
+      Withdrawal.aggregate([
+        { $match: base },
+        {
+          $group: {
+            _id: '$status',
+            count: { $sum: 1 },
+            amount: { $sum: '$amount' },
+            tds: { $sum: { $ifNull: ['$tds', 0] } },
+            transferFee: { $sum: { $ifNull: ['$transferFee', 0] } },
+            net: { $sum: '$net' },
+          },
+        },
+      ]),
     ])
     const people = await whoMap(rows.map(w => w.host))
     res.json({
       ...paged(rows.map(w => wdRow(w, people)), total, pg),
-      totals: Object.fromEntries(totals.map(t => [t._id, { count: t.count, amount: round2(t.amount), net: round2(t.net) }])),
+      totals: Object.fromEntries(
+        totals.map(t => [
+          t._id,
+          { count: t.count, amount: round2(t.amount), tds: round2(t.tds), transferFee: round2(t.transferFee), net: round2(t.net) },
+        ]),
+      ),
     })
   }),
 )

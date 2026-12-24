@@ -33,7 +33,11 @@ const withdrawalSchema = new Schema(
   {
     host: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     amount: { type: Number, required: true },
-    fee: { type: Number, required: true },
+    tds: { type: Number, default: 0 }, // ₹ deducted as TDS (frozen at request time)
+    tdsPct: { type: Number, default: 0 }, // % snapshot at request time
+    transferFee: { type: Number, default: 0 }, // ₹ deducted as Transfer fee (frozen at request time)
+    transferFeePct: { type: Number, default: 0 }, // % snapshot at request time
+    fee: { type: Number, required: true }, // total = tds + transferFee (or legacy single fee)
     net: { type: Number, required: true },
     method: {
       methodId: { type: Schema.Types.ObjectId, ref: 'PayoutMethod' }, // finance looks up the full account here

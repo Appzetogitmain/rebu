@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { ah, parse } from '../../core/http.js'
 import { forbidden, notFound } from '../../core/errors.js'
 import { requireAdmin } from '../../core/auth.js'
+import { toApps } from '../../core/realtime.js'
 import { CONFIG_PAGE } from '../admins/permissions.js'
 import { Admin } from '../admins/admin.model.js'
 import { audit } from '../audit/audit.model.js'
@@ -24,7 +25,9 @@ const economy = z
     coinInr: pos.max(100),
     commission: z.object({ video: pct, voice: pct, chat: pct, gift: pct, ticket: pct, bonus: pct }).strict(),
     agencyCut: pct,
-    withdrawFee: pct,
+    tdsPct: pct.default(0),
+    transferFeePct: pct.default(0),
+    withdrawFee: pct.optional(),
     minWithdraw: int0,
     maxWithdrawPerDay: int0,
     payoutTime: str(60).min(1),
@@ -36,6 +39,8 @@ const economy = z
   })
   .strict()
   .refine(e => e.maxWithdrawPerDay >= e.minWithdraw, { message: 'Max per day must be at least the minimum withdrawal', path: ['maxWithdrawPerDay'] })
+  .refine(e => e.tdsPct + e.transferFeePct <= 90, { message: 'TDS + Transfer fee together cannot exceed 90%', path: ['transferFeePct'] })
+  .transform(e => ({ ...e, withdrawFee: Math.round((e.tdsPct + e.transferFeePct) * 100) / 100 }))
 
 const coinPacks = z
   .array(
@@ -277,6 +282,8 @@ configAdmin.put(
     const diff = diffSummary(before, value)
     const saved = await setConfig(key, value, req.admin.name)
     await audit(req, `Updated ${key}: ${diff.text}`, key, { changes: diff.changes.slice(0, 50) })
+    // Open apps re-read GET /config, so prices, gifts and switches change without a restart.
+    toApps('config:update', { key })
     res.json({ key, value: saved, changes: diff.changes })
   }),
 )

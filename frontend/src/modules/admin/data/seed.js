@@ -85,6 +85,8 @@ export function makeSeed(now = Date.now()) {
     coinInr: 0.8,
     commission: { video: 40, voice: 40, chat: 50, gift: 50, ticket: 40, bonus: 0 },
     agencyCut: 10,
+    tdsPct: 0,
+    transferFeePct: 2,
     withdrawFee: 2,
     minWithdraw: 500,
     maxWithdrawPerDay: 50000,
@@ -440,7 +442,9 @@ export function makeSeed(now = Date.now()) {
   const withdrawals = Array.from({ length: 42 }, (_, i) => {
     const h = pick(hosts)
     const amount = pick([500, 1000, 2000, 2500, 5000, 7500, 10000, 15000, 25000])
-    const fee = Math.round((amount * economy.withdrawFee) / 100)
+    const tds = Math.round(amount * (economy.tdsPct ?? 0)) / 100
+    const transferFee = Math.round(amount * (economy.transferFeePct ?? economy.withdrawFee ?? 0)) / 100
+    const fee = Math.round((tds + transferFee) * 100) / 100
     const status = i < 10 ? 'requested' : i < 15 ? 'processing' : chance(0.88) ? 'paid' : 'rejected'
     const upi = chance(0.55)
     return {
@@ -449,8 +453,12 @@ export function makeSeed(now = Date.now()) {
       hostName: h.name,
       hostAvatar: h.avatar,
       amount,
+      tds,
+      tdsPct: economy.tdsPct ?? 0,
+      transferFee,
+      transferFeePct: economy.transferFeePct ?? economy.withdrawFee ?? 0,
       fee,
-      net: amount - fee,
+      net: Math.round((amount - fee) * 100) / 100,
       method: upi
         ? { kind: 'upi', label: `UPI · ${h.name.split(' ')[0].toLowerCase()}@okaxis`, holder: h.name }
         : { kind: 'bank', label: `${pick(['HDFC', 'SBI', 'ICICI', 'Axis', 'Kotak'])} ••${int(1000, 9999)}`, holder: h.name },

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react-native';
 import { colors, fonts, radius } from '../../theme';
 import { useApp } from '../../context/AppContext';
+import { canGoLive } from '../../utils/hosting';
 import { patch, uploadImage } from '../../api/client';
 import Txt from '../../components/Txt';
 import Button from '../../components/Button';
@@ -70,7 +71,7 @@ export function DashProfileScreen({ navigation }) {
     ? 'Under review'
     : 'Not verified';
   return (
-    <Page title="Host Profile" res={res}>
+    <Page title="My Profile" res={res}>
       {o ? (
         <>
           <Card style={styles.noPad}>
@@ -338,16 +339,19 @@ export const DashVideoScreen = props => <CallsPage {...props} type="video" />;
 
 // ---- 4. Live streaming ----------------------------------------------------------------
 export function DashLiveScreen({ navigation }) {
+  const { user, config } = useApp();
   const [range, setRange] = useState('month');
   const res = useDash(`/host/dash/lives?range=${range}&limit=1`);
   const list = usePaged(`/host/dash/lives?range=${range}`);
   const s = res.data?.stats;
   return (
     <Page title="Live Streaming" res={res}>
-      <Button
-        title="Start live streaming"
-        onPress={() => navigation.navigate('GoLive')}
-      />
+      {canGoLive(user, config) ? (
+        <Button
+          title="Start live streaming"
+          onPress={() => navigation.navigate('GoLive')}
+        />
+      ) : null}
       <Tabs value={range} onChange={setRange} />
       {s ? (
         <Stats

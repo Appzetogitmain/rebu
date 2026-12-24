@@ -225,7 +225,7 @@ export default function HostProfileScreen({ navigation, route }) {
           <Card style={styles.rates}>
             {[
               { icon: Video, label: 'Video call', rate: host.videoRate, off: host.online && !videoOn },
-              { icon: Phone, label: 'Voice call', rate: host.voiceRate, off: host.online && !voiceOn },
+              { icon: Phone, label: 'Audio call', rate: host.voiceRate, off: host.online && !voiceOn },
             ].map((r, i) => (
               <View
                 key={r.label}
@@ -295,28 +295,39 @@ export default function HostProfileScreen({ navigation, route }) {
           color={colors.warning}
           onPress={() => setGift(true)}
         />
-        <View style={host.online && !voiceOn ? styles.off : null}>
-          <IconButton
+        <View style={styles.calls}>
+          <Button
+            title={
+              !host.online
+                ? 'Audio call · Offline'
+                : voiceOn
+                ? `Audio call · ${host.voiceRate}/min`
+                : 'Audio calls off'
+            }
             icon={Phone}
-            size={50}
-            color={colors.primary}
+            size="sm"
+            variant="outline"
+            disabled={!host.online}
             onPress={() => call(false)}
+            style={host.online && !voiceOn ? styles.off : null}
+            textStyle={styles.callText}
+          />
+          <Button
+            title={
+              !host.online
+                ? 'Video call · Offline'
+                : videoOn
+                ? `Video call · ${host.videoRate}/min`
+                : 'Video calls off'
+            }
+            icon={Video}
+            size="sm"
+            disabled={!host.online}
+            onPress={() => call(true)}
+            style={host.online && !videoOn ? styles.off : null}
+            textStyle={styles.callText}
           />
         </View>
-        <Button
-          title={
-            !host.online
-              ? 'Offline'
-              : videoOn
-              ? `Video · ${host.videoRate}/min`
-              : 'Audio calls only'
-          }
-          icon={Video}
-          size="md"
-          disabled={!host.online || !videoOn}
-          onPress={() => call(true)}
-          style={styles.flex}
-        />
       </View>
 
       <Sheet visible={menu} onClose={() => setMenu(false)}>
@@ -363,9 +374,11 @@ export default function HostProfileScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   off: { opacity: 0.35 },
+  calls: { flex: 1, gap: 8 },
+  callText: { fontSize: 14 },
   root: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
-  scroll: { paddingBottom: 120 },
+  scroll: { paddingBottom: 170 },
   hero: { height: W * 1.15 },
   heroImg: { width: W, height: W * 1.15 },
   heroShade: { position: 'absolute', top: 0, left: 0, right: 0, height: 140 },

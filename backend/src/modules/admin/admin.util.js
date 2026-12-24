@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { User } from '../users/user.model.js'
 import { Earning, Withdrawal } from '../earnings/earnings.models.js'
 import { ApiError } from '../../core/errors.js'
-import { toUser } from '../../core/realtime.js'
+import { toAdmins, toUser } from '../../core/realtime.js'
 
 export const DAY = 24 * 3600 * 1000
 export const TZ = 'Asia/Kolkata'
@@ -100,25 +100,46 @@ export const statusBody = z.object({
 })
 
 /**
- * Account status for a user (and, with asHost, the host block too).
+ * A blocked account can't stay in what it was doing: ends its live or room and
+ * any call it's in (minutes so far are billed as usual).
+ */
+export async function stopActivity(userId, reason) {
+  const Live = optModel('Live')
+  const Call = optModel('Call')
+  const [endLive, endCall] = await Promise.all([endLiveFn(), optImport(['../calls/calls.service.js'], 'endCall')])
+  const lives = Live && endLive ? await Live.find({ owner: userId, status: 'live' }, { _id: 1 }).lean() : []
+  const calls = Call && endCall ? await Call.find({ $or: [{ caller: userId }, { host: userId }], status: { $in: ['ringing', 'connected'] } }, { _id: 1 }).lean() : []
+  const done = await Promise.allSettled([...lives.map(l => endLive(l._id, reason, 'REBU')), ...calls.map(c => endCall(c._id, { reason: 'admin' }))])
+  for (const r of done) if (r.status === 'rejected' && r.reason?.status !== 409) console.error('[status] stop activity', r.reason)
+}
+
+/** Admin changed this account: the open app re-reads it, and open admin pages refresh. */
+export function accountChanged(userId) {
+  toUser(userId, 'account:update', {})
+  toAdmins('user:updated', { id: String(userId) })
+}
+
+/**
+ * Account status. For hosts the host block always follows the account, whichever
+ * admin page it was changed from.
  * Suspended with `days` expires on its own; without, it lasts until lifted.
  * Returns the $set that was applied.
  */
-export async function applyStatus(userId, { status, reason = '', days }, { asHost = false } = {}) {
+export async function applyStatus(userId, { status, reason = '', days }) {
   const set = {
     status,
     statusReason: status === 'active' ? '' : reason,
     suspendedUntil: status === 'suspended' && days ? new Date(Date.now() + days * DAY) : null,
   }
-  if (asHost) {
-    set['host.status'] = status
-    if (status !== 'active') set['host.online'] = false
-  } else if (status !== 'active') {
-    set['host.online'] = false
-  }
+  if (await User.exists({ _id: userId, 'host.approved': true })) set['host.status'] = status
+  if (status !== 'active') set['host.online'] = false
   const u = await User.findByIdAndUpdate(userId, { $set: set }, { returnDocument: 'after', projection: { name: 1, status: 1 } })
   if (!u) return null
-  if (status !== 'active') toUser(userId, 'account:status', { status, reason, until: set.suspendedUntil })
+  if (status !== 'active') {
+    await stopActivity(userId, reason || 'Account blocked')
+    toUser(userId, 'account:status', { status, reason, until: set.suspendedUntil })
+  }
+  accountChanged(userId)
   return set
 }
 

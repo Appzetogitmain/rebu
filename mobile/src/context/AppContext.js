@@ -340,16 +340,19 @@ export function AppProvider({ children }) {
 
   // Live gifts, prices and settings. Without them the app falls back to its
   // built-in lists, so keep trying until they load (and again on reconnect).
+  // force: read them again because an admin may have changed something.
   const configLoaded = useRef(false);
-  const loadConfig = useCallback(async () => {
-    if (configLoaded.current) return;
+  const configAt = useRef(0);
+  const loadConfig = useCallback(async force => {
+    if (configLoaded.current && force !== true) return;
     try {
       const c = await get('/config');
       // A Wi-Fi login page can answer 200 with no settings in it.
-      if (configLoaded.current || !c?.economy || !Array.isArray(c.gifts)) return;
+      if (!c?.economy || !Array.isArray(c.gifts)) return;
       applyEconomy(c.economy);
       setConfig(c);
       configLoaded.current = true;
+      configAt.current = Date.now();
     } catch {
       // tried again by the timer below
     }
@@ -394,6 +397,60 @@ export function AppProvider({ children }) {
       restoring.current = false;
     }
   }, [applyServerUser, endSession, loadConfig, loadSession]);
+
+  /** Signed out by REBU (banned or suspended): say why, on the sign-in screen. */
+  const blockedOut = useCallback(
+    async message => {
+      if (!getToken()) return;
+      await endSession();
+      Alert.alert('Signed out', message);
+    },
+    [endSession],
+  );
+
+  // Admin changes while the app is open arrive over the socket. A phone that was
+  // asleep missed them, so read everything again when the app comes back.
+  useEffect(() => {
+    let timer = null;
+    const off = onSocket('config:update', () => {
+      clearTimeout(timer);
+      // Spread out, so every open app doesn't ask at the same moment.
+      timer = setTimeout(() => loadConfig(true), Math.random() * 5000);
+    });
+    const sub = AppState.addEventListener('change', s => {
+      if (s === 'active' && Date.now() - configAt.current > 30000)
+        loadConfig(true);
+    });
+    return () => {
+      clearTimeout(timer);
+      off();
+      sub.remove();
+    };
+  }, [loadConfig]);
+  useEffect(() => {
+    if (!authed) return;
+    const refresh = () =>
+      refreshMe().catch(e => {
+        if (e.status === 403 && e.code === 'forbidden') blockedOut(e.message);
+      });
+    const offs = [
+      onSocket('account:update', refresh),
+      onSocket('account:status', p =>
+        blockedOut(
+          `This account has been ${p?.status || 'blocked'}.${
+            p?.reason ? ` Reason: ${p.reason}` : ''
+          }`,
+        ),
+      ),
+    ];
+    const sub = AppState.addEventListener('change', s => {
+      if (s === 'active') refresh();
+    });
+    return () => {
+      offs.forEach(f => f());
+      sub.remove();
+    };
+  }, [authed, blockedOut, refreshMe]);
 
   const [hydratedSession, setHydratedSession] = useState(false);
   const [hydratedLocal, setHydratedLocal] = useState(false);
@@ -453,6 +510,7 @@ export function AppProvider({ children }) {
       'live:gift',
       'withdrawal:update',
       'dispute:update',
+      'account:update',
     ].map(ev => onSocket(ev, soon));
     return () => {
       clearTimeout(t);
@@ -677,6 +735,7 @@ export function AppProvider({ children }) {
       refreshChatUnread,
       startSession,
       refreshMe,
+      reloadConfig: () => loadConfig(true),
       refreshHostApp,
       refreshHostMoney,
       refreshStore,
@@ -751,6 +810,7 @@ export function AppProvider({ children }) {
       refreshChatUnread,
       startSession,
       refreshMe,
+      loadConfig,
       refreshHostApp,
       refreshHostMoney,
       refreshStore,

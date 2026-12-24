@@ -8,7 +8,7 @@ import {
   TransitionPresets,
   createStackNavigator,
 } from '@react-navigation/stack';
-import { StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs';
 import { colors } from '../theme';
@@ -16,6 +16,7 @@ import { useApp } from '../context/AppContext';
 import TabBar from './TabBar';
 import { FrameContext } from './headerSlots';
 import { StackHeader } from '../components/Header';
+import { LogoBadge } from '../components/Logo';
 import { TabTopBarRight, TopBarView } from '../components/Live';
 import HostHubScreen from '../screens/hostdash/HostDashboardScreen';
 import {
@@ -51,8 +52,6 @@ import WelcomeScreen from '../screens/auth/WelcomeScreen';
 import PhoneLoginScreen from '../screens/auth/PhoneLoginScreen';
 import ReconnectScreen from '../screens/auth/ReconnectScreen';
 import OtpScreen from '../screens/auth/OtpScreen';
-import EmailAuthScreen from '../screens/auth/EmailAuthScreen';
-import ForgotPasswordScreen from '../screens/auth/ForgotPasswordScreen';
 import ProfileSetupScreen from '../screens/setup/ProfileSetupScreen';
 
 import { ForYouScreen, HostListScreen } from '../screens/feed/FeedScreens';
@@ -110,6 +109,9 @@ import HostCenterScreen from '../screens/host/HostCenterScreen';
 import GoLiveScreen from '../screens/live/GoLiveScreen';
 import MyLiveScreen from '../screens/live/MyLiveScreen';
 import LiveSummaryScreen from '../screens/live/LiveSummaryScreen';
+import AppGateScreen from '../screens/auth/AppGateScreen';
+import { APP_VERSION } from '../api/client';
+import { appGate } from '../utils/appSettings';
 
 const Stack = createStackNavigator();
 const Tab = createMaterialTopTabNavigator();
@@ -127,7 +129,7 @@ const theme = {
 };
 
 // Bottom tabs: For You · Video · Search · Audio · Chat. Coins live on the balance
-// pill in the top bar; hosts reach Host Center from Me (avatar, top left).
+// pill in the top bar. A 6th tab: Menu (Host Dashboard) for hosts, Me for users.
 const VideoRoomsTab = props => <RoomsScreen {...props} kind="video" />;
 const AudioRoomsTab = props => <RoomsScreen {...props} kind="voice" />;
 const SearchTab = props => <SearchScreen {...props} tab />;
@@ -158,6 +160,8 @@ function MainTabs() {
 const renderTabBar = props => <TabBar {...props} />;
 
 const HostMenuTab = () => <HostHubScreen inTab />;
+// Users: their profile, settings and Log out, one tap away.
+const MeTab = props => <MyProfileScreen {...props} inTab />;
 
 function MainPager({ onFocus }) {
   const { isHost } = useApp();
@@ -179,7 +183,11 @@ function MainPager({ onFocus }) {
       <Tab.Screen name="SearchTab" component={SearchTab} />
       <Tab.Screen name="AudioRooms" component={AudioRoomsTab} />
       <Tab.Screen name="Chats" component={ChatListScreen} />
-      {isHost ? <Tab.Screen name="HostMenu" component={HostMenuTab} /> : null}
+      {isHost ? (
+        <Tab.Screen name="HostMenu" component={HostMenuTab} />
+      ) : (
+        <Tab.Screen name="MeTab" component={MeTab} />
+      )}
     </Tab.Navigator>
   );
 }
@@ -210,8 +218,15 @@ const renderHeader = props => <StackHeader {...props} />;
 const navigationRef = createNavigationContainerRef();
 
 export default function RootNavigator() {
-  const { hydrated, authed, reconnecting, incomingCall, setIncomingCall } =
-    useApp();
+  const {
+    hydrated,
+    authed,
+    reconnecting,
+    config,
+    incomingCall,
+    setIncomingCall,
+  } = useApp();
+  const gate = appGate(config, APP_VERSION, Platform.OS);
 
   // Ring the host wherever she is in the app.
   useEffect(() => {
@@ -221,9 +236,16 @@ export default function RootNavigator() {
   }, [incomingCall, authed, setIncomingCall]);
 
   // Wait for the saved session so the login screen doesn’t flash on launch.
+  // On slow internet this can take several seconds, so never leave it blank.
   if (!hydrated) {
-    return <View style={{ flex: 1, backgroundColor: colors.background }} />;
+    return (
+      <View style={styles.launch}>
+        <LogoBadge size={140} />
+        <ActivityIndicator size="large" color={colors.primary} />
+      </View>
+    );
   }
+  if (gate) return <AppGateScreen gate={gate} />;
   if (reconnecting && !authed) return <ReconnectScreen />;
 
   return (
@@ -249,16 +271,6 @@ export default function RootNavigator() {
             <Stack.Screen
               name="Otp"
               component={OtpScreen}
-              options={withHeader}
-            />
-            <Stack.Screen
-              name="EmailAuth"
-              component={EmailAuthScreen}
-              options={withHeader}
-            />
-            <Stack.Screen
-              name="ForgotPassword"
-              component={ForgotPasswordScreen}
               options={withHeader}
             />
             <Stack.Screen
@@ -511,10 +523,6 @@ export default function RootNavigator() {
               component={LiveSummaryScreen}
               options={immersive}
             />
-            <Stack.Screen
-              name="ForgotPassword"
-              component={ForgotPasswordScreen}
-            />
           </>
         )}
       </Stack.Navigator>
@@ -524,4 +532,11 @@ export default function RootNavigator() {
 
 const styles = StyleSheet.create({
   tabs: { flex: 1, backgroundColor: colors.background },
+  launch: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 28,
+    backgroundColor: colors.background,
+  },
 });

@@ -1,3 +1,5 @@
+import { featureOn } from './appSettings';
+
 // Hosting is open to women only while the admin setting is on (default).
 export const womenOnly = config =>
   config?.settings?.hostApply?.womenOnly !== false;
@@ -13,5 +15,9 @@ export const hostIdLabel = user =>
 // Going live and opening rooms is for women only (admin: Live & rooms: women only).
 export const liveWomenOnly = config =>
   config?.settings?.hostApply?.liveWomenOnly !== false;
-export const canGoLive = (user, config) =>
+const mayBroadcast = (user, config) =>
   !(liveWomenOnly(config) && user?.gender === 'Male');
+export const canGoLive = (user, config) =>
+  featureOn(config, 'goLive') && mayBroadcast(user, config);
+export const canCreateRoom = (user, config) =>
+  featureOn(config, 'rooms') && mayBroadcast(user, config);

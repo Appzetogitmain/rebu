@@ -9,6 +9,7 @@ import {
 import { colors } from '../../theme';
 import { useHosts } from '../../api/hosts';
 import { useApp } from '../../context/AppContext';
+import { featureOn } from '../../utils/appSettings';
 import Screen from '../../components/Screen';
 import Header from '../../components/Header';
 import Txt from '../../components/Txt';
@@ -28,8 +29,20 @@ const COL = (W - GAP * 3) / 2;
 const ROW_CARD = W * 0.45;
 
 // Hosts who are live open their live room; everyone else opens their profile.
-const openHost = (navigation, h) =>
+const openHost = (navigation, h) => {
+  // Party and audio rooms have their own screen (seats); solo lives open LiveRoom.
+  if (h.liveId && (h.liveMode === 'party' || h.liveMode === 'audio')) {
+    navigation.navigate('Room', {
+      room: {
+        id: h.liveId,
+        mode: h.liveMode,
+        owner: { id: h.id, name: h.name, photo: h.photo },
+      },
+    });
+    return;
+  }
   navigation.navigate(h.liveId ? 'LiveRoom' : 'HostProfile', { host: h });
+};
 
 const byOnline = list =>
   [...list].sort((a, b) => b.online - a.online || b.followers - a.followers);
@@ -92,6 +105,13 @@ export function ForYouScreen({ navigation }) {
           <>
             {isHost ? <CallAvailability style={styles.avail} /> : null}
             <QuickActions />
+            <HostCircles
+              title="Live now"
+              live
+              hosts={hosts.filter(h => h.liveId)}
+              empty="No one is live right now. Lives show up here."
+              onPress={open}
+            />
             <HostCircles title="Following" hosts={followed} onPress={open} />
             <HostCircles
               title="Online"
@@ -116,6 +136,7 @@ export function ForYouScreen({ navigation }) {
 
 /* ---------- Explore sections (Search tab, before typing) ---------- */
 export function ExploreSections({ navigation }) {
+  const { config } = useApp();
   const hosts = useHosts();
   const row = key =>
     LISTS[key]
@@ -145,16 +166,18 @@ export function ExploreSections({ navigation }) {
       <Section title="Popular" onMore={more('popular')}>
         {row('popular')}
       </Section>
-      <Section title="Moments" onMore={() => navigation.navigate('Moments')}>
-        <Pressable
-          style={styles.momentsCta}
-          onPress={() => navigation.navigate('Moments')}
-        >
-          <Txt style={styles.momentsEmoji}>📸</Txt>
-          <Txt variant="h3">Photos & videos from hosts</Txt>
-          <Txt variant="small">See what hosts are sharing today</Txt>
-        </Pressable>
-      </Section>
+      {featureOn(config, 'moments') ? (
+        <Section title="Moments" onMore={() => navigation.navigate('Moments')}>
+          <Pressable
+            style={styles.momentsCta}
+            onPress={() => navigation.navigate('Moments')}
+          >
+            <Txt style={styles.momentsEmoji}>📸</Txt>
+            <Txt variant="h3">Photos & videos from hosts</Txt>
+            <Txt variant="small">See what hosts are sharing today</Txt>
+          </Pressable>
+        </Section>
+      ) : null}
     </View>
   );
 }

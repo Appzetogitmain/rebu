@@ -42,6 +42,9 @@ export function useAgoraChannel(
   { video = true, enabled = true, only = null } = {},
 ) {
   const [joined, setJoined] = useState(false);
+  // The engine is running. A video view drawn before that stays black, which
+  // hit the first call after opening the app.
+  const [ready, setReady] = useState(false);
   const [remoteUids, setRemoteUids] = useState([]);
   const [error, setError] = useState(null);
   const eng = useRef(null);
@@ -112,6 +115,7 @@ export function useAgoraChannel(
       } else {
         e.disableVideo();
       }
+      setReady(true);
       e.setEnableSpeakerphone(true);
       const publisher = agora.role !== 'subscriber';
       e.joinChannel(agora.token, agora.channel, agora.uid, {
@@ -133,6 +137,7 @@ export function useAgoraChannel(
         e.leaveChannel();
         e.stopPreview();
       }
+      setReady(false);
       setJoined(false);
       setRemoteUids([]);
     };
@@ -144,7 +149,7 @@ export function useAgoraChannel(
     joined,
     remoteUids,
     error,
-    live: !!key,
+    live: !!key && ready,
     // The shared engine, for live camera effects (media/effects.js).
     engine: () => eng.current,
     setMuted: m => eng.current?.muteLocalAudioStream(m),

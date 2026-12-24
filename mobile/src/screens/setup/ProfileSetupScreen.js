@@ -103,7 +103,7 @@ export default function ProfileSetupScreen({ navigation, route }) {
   };
 
   return (
-    <Screen edges={['top', 'bottom']}>
+    <Screen edges={['top', 'bottom']} avoidKeyboard>
       <Header
         back
         onBack={() => (step ? setStep(step - 1) : navigation.goBack())}

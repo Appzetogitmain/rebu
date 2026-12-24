@@ -18,6 +18,7 @@ import { Earning, Withdrawal } from '../earnings/earnings.models.js'
 import { HostProfileEdit } from '../hosts/hosts.models.js'
 import { hostLevel, istDayStart } from '../hosts/hosts.service.js'
 import { hostIdOf, performanceOf } from '../hosts/dashboard.routes.js'
+import { accountChanged } from './admin.util.js'
 import { notify } from '../notifications/notifications.js'
 
 const r2 = n => Math.round((n || 0) * 100) / 100
@@ -141,7 +142,7 @@ hostControlAdmin.get(
     const u = await loadHost(req.params.id)
     const [earn, wds] = await Promise.all([
       Earning.find({ host: u._id }, { source: 1, fromName: 1, coins: 1, gross: 1, commission: 1, commissionPct: 1, agency: 1, net: 1, minutes: 1, detail: 1, status: 1, createdAt: 1, ref: 1 }).lean(),
-      Withdrawal.find({ host: u._id }, { amount: 1, fee: 1, net: 1, status: 1, method: 1, utr: 1, createdAt: 1 }).lean(),
+      Withdrawal.find({ host: u._id }, { amount: 1, tds: 1, tdsPct: 1, transferFee: 1, transferFeePct: 1, fee: 1, net: 1, status: 1, method: 1, utr: 1, createdAt: 1 }).lean(),
     ])
     const rows = [
       ...earn.map(e => ({
@@ -165,7 +166,15 @@ hostControlAdmin.get(
         kind: 'withdrawal',
         at: w.createdAt,
         title: 'Withdrawal',
-        sub: [w.method?.label, w.utr ? `UTR ${w.utr}` : null, w.fee ? `fee ₹${r2(w.fee)}` : null].filter(Boolean).join(' · '),
+        sub: [
+          w.method?.label,
+          w.utr ? `UTR ${w.utr}` : null,
+          w.tds > 0 || w.transferFee > 0
+            ? `TDS ₹${r2(w.tds || 0)} · Transfer fee ₹${r2(w.transferFee || 0)}`
+            : w.fee
+            ? `fee ₹${r2(w.fee)}`
+            : null,
+        ].filter(Boolean).join(' · '),
         amount: -r2(w.amount),
         status: w.status,
         counts: w.status !== 'rejected',
@@ -245,6 +254,7 @@ hostControlAdmin.patch(
       available: { video: !!h.online && h.available?.video !== false && !h.adminOff?.video, voice: !!h.online && h.available?.voice !== false && !h.adminOff?.voice },
       reason: 'admin',
     })
+    accountChanged(u._id)
     if (turnedOff.length) {
       notify(u._id, {
         kind: 'safety',
@@ -341,6 +351,7 @@ async function decide(req, approve) {
     }
     u.host.edit = approve ? { status: null } : { status: 'rejected', reason, at: new Date() }
     await u.save()
+    accountChanged(u._id)
     notify(u._id, {
       kind: 'host',
       title: approve ? 'Your profile changes are live ✓' : 'Your profile changes weren’t approved',

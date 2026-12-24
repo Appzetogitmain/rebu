@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { env } from '../../config/env.js'
 import { ah, parse } from '../../core/http.js'
 import { ApiError, badRequest, forbidden } from '../../core/errors.js'
-import { signAdminToken, signUserToken } from '../../core/auth.js'
+import { assertNotBlocked, signAdminToken, signUserToken } from '../../core/auth.js'
 import { User } from '../users/user.model.js'
 import { Admin } from '../admins/admin.model.js'
 import { creditCoins } from '../wallet/economy.service.js'
@@ -144,7 +144,7 @@ authRoutes.post(
       if (gift > 0) await creditCoins(user._id, gift, { type: 'signup_bonus', title: 'Welcome gift' })
       user = await User.findById(user._id)
     }
-    if (user.status === 'banned') throw forbidden('This account has been banned.')
+    await assertNotBlocked(user)
     user.lastActive = new Date()
     await user.save()
     res.json({ token: signUserToken(user), isNew, user: user.toSelf() })

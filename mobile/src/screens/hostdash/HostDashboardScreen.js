@@ -3,6 +3,7 @@
 // listed opens its own page.
 import React, { useCallback } from 'react';
 import {
+  Alert,
   Image,
   Pressable,
   RefreshControl,
@@ -22,6 +23,7 @@ import {
   HandCoins,
   Headphones,
   IdCard,
+  LogOut,
   Bell,
   MessageCircle,
   Phone,
@@ -45,7 +47,7 @@ import { count, rupees, useDash } from './kit';
 
 // The client's 20 sections, in their order.
 export const SECTIONS = [
-  { n: 1, key: 'DashProfile', title: 'Host Profile', icon: UserRound },
+  { n: 1, key: 'DashProfile', title: 'My Profile', icon: UserRound },
   { n: 2, key: 'DashAudio', title: 'Audio Calls', icon: Phone },
   { n: 3, key: 'DashVideo', title: 'Video Calls', icon: Video },
   { n: 4, key: 'DashLive', title: 'Live Streaming', icon: Radio },
@@ -79,7 +81,7 @@ export const SECTIONS = [
 
 export default function HostDashboardScreen({ inTab }) {
   const navigation = useNavigation();
-  const { hostAvail } = useApp();
+  const { hostAvail, signOut } = useApp();
   const res = useDash('/host/dash/overview');
   const o = res.data;
   // Fresh numbers whenever she comes back to the dashboard.
@@ -211,6 +213,24 @@ export default function HostDashboardScreen({ inTab }) {
             </Pressable>
           ))}
         </View>
+
+        <Pressable
+          onPress={() => {
+            hapticLight();
+            Alert.alert(
+              'Log out?',
+              'You’ll go offline and stop receiving calls.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Log out', style: 'destructive', onPress: signOut },
+              ],
+            );
+          }}
+          style={({ pressed }) => [styles.logout, pressed && styles.pressed]}
+        >
+          <LogOut size={18} color={colors.danger} />
+          <Txt style={styles.logoutText}>Log out</Txt>
+        </Pressable>
       </ScrollView>
     </>
   );
@@ -356,5 +376,21 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     color: colors.text,
     textAlign: 'center',
+  },
+  logout: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 14,
+  },
+  logoutText: {
+    fontFamily: fonts.bold,
+    fontSize: 14.5,
+    color: colors.danger,
   },
 });

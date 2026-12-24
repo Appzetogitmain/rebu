@@ -4,7 +4,6 @@ import {
   Ban,
   Camera,
   FileText,
-  Lock,
   Mail,
   ShieldCheck,
   Smartphone,
@@ -30,13 +29,6 @@ export default function SettingsScreen({ navigation }) {
   const account = [
     phone ? { icon: Smartphone, title: 'Phone number', value: phone } : null,
     email ? { icon: Mail, title: 'Email', value: email } : null,
-    email
-      ? {
-          icon: Lock,
-          title: 'Change password',
-          onPress: () => navigation.navigate('ForgotPassword'),
-        }
-      : null,
   ].filter(Boolean);
 
   return (

@@ -9,7 +9,8 @@ import { User } from '../users/user.model.js'
 import { CoinTxn, Payment } from '../wallet/wallet.models.js'
 import { creditCoins, debitCoins } from '../wallet/economy.service.js'
 import { Report } from '../reports/reports.models.js'
-import { applyStatus, optModel, rx, sorting, statusBody, statusText, withId, whoMap } from './admin.util.js'
+import { accountChanged, applyStatus, optModel, rx, sorting, statusBody, statusText, withId, whoMap } from './admin.util.js'
+import { toUser } from '../../core/realtime.js'
 import { notify } from '../notifications/notifications.js'
 
 export const usersAdmin = Router()
@@ -122,6 +123,7 @@ usersAdmin.patch(
         ? { kind: 'reward', title: 'You’re verified ✅', body: 'Your profile now shows the blue tick.' }
         : { kind: 'safety', title: 'Verification not approved', body: 'Your selfie didn’t clearly match your photos. You can try again.' })
     }
+    if ('verified' in body) accountChanged(u._id)
     res.json({ user: userRow(u) })
   }),
 )
@@ -148,6 +150,13 @@ usersAdmin.post(
     const opts = { type: 'admin_adjust', title: reason, meta: { by: req.admin.name, adminId: String(req.admin._id) } }
     const balance = delta > 0 ? await creditCoins(req.params.id, delta, opts) : await debitCoins(req.params.id, -delta, opts)
     await audit(req, `${delta > 0 ? 'Added' : 'Deducted'} ${Math.abs(delta)} coins — ${reason}`, req.params.id, { delta, balance })
+    toUser(req.params.id, 'wallet:update', { balance, reason: 'admin_adjust' })
+    notify(req.params.id, {
+      kind: delta > 0 ? 'reward' : 'system',
+      title: delta > 0 ? `${delta} coins added to your wallet` : `${-delta} coins removed from your wallet`,
+      body: reason,
+    })
+    accountChanged(req.params.id)
     res.json({ balance })
   }),
 )

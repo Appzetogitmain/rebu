@@ -507,9 +507,10 @@ export default function HostDashboardScreen({ navigation }) {
         </View>
         <Txt variant="small">
           Agency hosts share {ECONOMY.agencyCut}% of their part with their
-          agency. Withdrawals: minimum {inr(ECONOMY.minWithdraw)}, fee{' '}
-          {ECONOMY.withdrawFee}%, paid in {ECONOMY.payoutTime}. Reported
-          earnings are on hold until reviewed.
+          agency. Withdrawals: minimum {inr(ECONOMY.minWithdraw)}, TDS{' '}
+          {ECONOMY.tdsPct ?? 0}%, transfer fee{' '}
+          {ECONOMY.transferFeePct ?? ECONOMY.withdrawFee ?? 0}%, paid in{' '}
+          {ECONOMY.payoutTime}. Reported earnings are on hold until reviewed.
         </Txt>
       </Sheet>
     </Screen>

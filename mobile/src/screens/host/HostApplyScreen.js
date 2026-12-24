@@ -26,6 +26,7 @@ import {
 import { colors, fonts, radius, spacing } from '../../theme';
 import { useApp } from '../../context/AppContext';
 import { womenOnly } from '../../utils/hosting';
+import { featureOn } from '../../utils/appSettings';
 import Screen from '../../components/Screen';
 import Header from '../../components/Header';
 import Txt from '../../components/Txt';
@@ -523,15 +524,17 @@ export default function HostApplyScreen({ navigation, route }) {
                 </Txt>
               </View>
             </Section>
-            <Input
-              label="Agency code (optional)"
-              icon={Building2}
-              placeholder="e.g. STAR1048"
-              autoCapitalize="characters"
-              value={agency}
-              onChangeText={v => setAgency(v.toUpperCase())}
-              style={styles.section}
-            />
+            {featureOn(config, 'agencies') ? (
+              <Input
+                label="Agency code (optional)"
+                icon={Building2}
+                placeholder="e.g. STAR1048"
+                autoCapitalize="characters"
+                value={agency}
+                onChangeText={v => setAgency(v.toUpperCase())}
+                style={styles.section}
+              />
+            ) : null}
             <Pressable style={styles.agree} onPress={() => setAgreed(a => !a)}>
               <View style={[styles.box, agreed && styles.boxOn]}>
                 {agreed ? (

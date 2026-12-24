@@ -4,6 +4,7 @@ import { ah, paged, paging, parse } from '../../core/http.js'
 import { badRequest, notFound } from '../../core/errors.js'
 import { User } from './user.model.js'
 import { CoinTxn } from '../wallet/wallet.models.js'
+import { toAdmins } from '../../core/realtime.js'
 import { checkContent } from '../chat/chat.service.js'
 import { notify } from '../notifications/notifications.js'
 import { submitProfileEdit } from '../hosts/profileEdits.js'
@@ -39,6 +40,7 @@ meRoutes.patch(
     Object.assign(req.user, patch)
     if (req.user.name && req.user.gender && req.user.dob) req.user.profileDone = true
     await req.user.save()
+    toAdmins('user:updated', { id: String(req.user._id) })
     res.json({ user: req.user.toSelf(), profileEdit })
   }),
 )

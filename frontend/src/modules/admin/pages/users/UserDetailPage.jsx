@@ -1,9 +1,9 @@
-import { useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useCallback, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
 import { BadgeCheck, Ban, Check, Coins, RotateCcw, ShieldOff, UserX, X } from 'lucide-react'
 import { useStore } from '../../hooks/useStore'
 import { useToast } from '../../hooks/useToast'
-import { useApi } from '../../hooks/useApi'
+import { useAdminEvent, useApi } from '../../hooks/useApi'
 import { api, errorText } from '../../api/client'
 import { canAccess } from '../../routes/nav'
 import {
@@ -31,7 +31,7 @@ import {
 } from '../../components/ui'
 import { FrameChip } from '../../components/LevelChips'
 import { frameOf } from '../../utils/levels'
-import { ago, date, dateTime, duration, inr, label, num } from '../../utils/format'
+import { ago, date, dateTime, duration, inr, label, ms, num } from '../../utils/format'
 
 function AdjustCoins({ open, user, onClose, onSave }) {
   const [mode, setMode] = useState('add')
@@ -65,7 +65,7 @@ function AdjustCoins({ open, user, onClose, onSave }) {
         <Field label="Coins" hint={`Current balance: ${num(user.coins)} coins`} error={over ? 'More than the user’s balance' : null}>
           <Input type="number" min="1" value={amount} onChange={e => setAmount(e.target.value)} autoFocus />
         </Field>
-        <Field label="Reason (shown in the audit log)">
+        <Field label="Reason (the user sees it too)">
           <Select
             value={reason}
             onChange={e => setReason(e.target.value)}
@@ -121,6 +121,9 @@ const deviceText = d => (d && typeof d === 'object' ? [d.platform, d.model, d.ap
 export default function UserDetailPage() {
   const { id } = useParams()
   const res = useApi(`/admin/users/${id}`)
+  const { reload } = res
+  // They edited their profile, bought coins, or another admin changed something.
+  useAdminEvent('user:updated', useCallback(p => p?.id === id && reload(), [id, reload]))
   if (res.error?.status === 404 || res.error?.status === 400) {
     return (
       <Card>
@@ -227,7 +230,8 @@ function UserDetail({ d, reload }) {
   const [modal, setModal] = useState(null) // coins | suspend | ban
   const u = d.user
   const id = u.id
-  const canAudit = canAccess(me.role, 'audit')
+  const [now] = useState(() => Date.now())
+  const canAudit = canAccess(me, 'audit')
   const historyRes = useApi(canAudit && tab === 'history' ? '/admin/audit' : null, { target: id, limit: 50 })
   const history = historyRes.data?.items || []
 
@@ -279,6 +283,11 @@ function UserDetail({ d, reload }) {
         }
         actions={
           <>
+            {u.isHost && canAccess(me, 'hosts') ? (
+              <Link to={`/admin/hosts/${id}`} className="a-btn secondary">
+                Host profile
+              </Link>
+            ) : null}
             <Button icon={Coins} onClick={() => setModal('coins')}>
               Adjust coins
             </Button>
@@ -359,7 +368,16 @@ function UserDetail({ d, reload }) {
 
       {tab === 'overview' ? (
         <div className="a-grid c2">
-          <Card title="Profile">
+          <Card title="Profile" subtitle="What the user filled in, updated as they edit it">
+            {u.photos?.length ? (
+              <div className="a-row wrap" style={{ gap: 8, marginBottom: 16 }}>
+                {u.photos.map(p => (
+                  <a key={p} href={p} target="_blank" rel="noreferrer">
+                    <img src={p} alt="" loading="lazy" className="a-thumb" style={{ width: 72, height: 96, objectFit: 'cover', display: 'block' }} />
+                  </a>
+                ))}
+              </div>
+            ) : null}
             <dl className="a-dl">
               <dt>Phone</dt>
               <dd>{u.phone || '—'}</dd>
@@ -371,14 +389,28 @@ function UserDetail({ d, reload }) {
               </dd>
               <dt>City</dt>
               <dd>{u.city || '—'}</dd>
+              <dt>Bio</dt>
+              <dd>{u.bio || '—'}</dd>
+              <dt>Job</dt>
+              <dd>{u.job || '—'}</dd>
+              <dt>Interests</dt>
+              <dd>{(u.interests || []).join(', ') || '—'}</dd>
+              <dt>Profile complete</dt>
+              <dd>{u.profileDone ? 'Yes' : 'No'}</dd>
               <dt>Device</dt>
               <dd>{deviceText(u.device)}</dd>
               <dt>Joined</dt>
               <dd>{dateTime(u.joined)}</dd>
               <dt>Last active</dt>
               <dd>{ago(u.lastActive)}</dd>
-              <dt>Following</dt>
-              <dd>{num(u.following)}</dd>
+              <dt>Following · followers</dt>
+              <dd>
+                {num(u.following)} · {num(u.followersCount || 0)}
+              </dd>
+              <dt>Diamonds</dt>
+              <dd>{num(u.diamonds || 0)}</dd>
+              <dt>Royal Club</dt>
+              <dd>{u.royal?.key && ms(u.royal.until) > now ? `${label(u.royal.key)} · until ${date(u.royal.until)}` : '—'}</dd>
             </dl>
           </Card>
           <Notes key={u.notes || ''} user={u} onSaved={reload} />

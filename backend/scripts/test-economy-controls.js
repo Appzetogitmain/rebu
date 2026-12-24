@@ -2,11 +2,11 @@
 //  - coin value: how many ₹ a coin is worth to hosts (coin → rupee redemption)
 //  - coin packs: how many coins a buyer gets for what price
 //  - diamonds → coins rate, minimum withdrawal, max gifts per send
-import { connectDb, disconnectDb } from 'file:///D:/Appzeto-3/Rebu/backend/src/config/db.js'
-import { loadConfig } from 'file:///D:/Appzeto-3/Rebu/backend/src/modules/config/config.service.js'
-import { User } from 'file:///D:/Appzeto-3/Rebu/backend/src/modules/users/user.model.js'
-import { Earning } from 'file:///D:/Appzeto-3/Rebu/backend/src/modules/earnings/earnings.models.js'
-import { AuditLog } from 'file:///D:/Appzeto-3/Rebu/backend/src/modules/audit/audit.model.js'
+import { connectDb, disconnectDb } from '../src/config/db.js'
+import { loadConfig } from '../src/modules/config/config.service.js'
+import { User } from '../src/modules/users/user.model.js'
+import { Earning } from '../src/modules/earnings/earnings.models.js'
+import { AuditLog } from '../src/modules/audit/audit.model.js'
 
 if (/\/rebu(\?|$)/.test(process.env.MONGO_URI || '') && !process.env.FORCE) {
   console.error('Refusing to run against the dev database (rebu).')

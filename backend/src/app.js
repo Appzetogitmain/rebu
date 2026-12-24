@@ -5,6 +5,7 @@ import cors from 'cors'
 import morgan from 'morgan'
 import { env } from './config/env.js'
 import { errorHandler, notFoundHandler } from './core/http.js'
+import { maintenanceGate } from './core/maintenance.js'
 import { requireUser } from './core/auth.js'
 import { User } from './modules/users/user.model.js'
 import { publicConfig } from './modules/config/config.service.js'
@@ -61,8 +62,9 @@ export function createApp() {
 
   const api = express.Router()
   // Public
-  api.use('/auth', authRoutes)
   api.get('/config', (req, res) => res.json(publicConfig()))
+  api.use(maintenanceGate) // the app still reads /config above to show the message
+  api.use('/auth', authRoutes)
   api.use('/content', publicContentRoutes) // live banners, policy pages
   api.use('/join', joinRoutes) // host registration links sent on WhatsApp (web form)
   // Signed-in users (and hosts — a host is a user with an approved host block)

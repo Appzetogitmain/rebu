@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, Check, X } from 'lucide-react'
 import { useStore } from '../../hooks/useStore'
 import { useToast } from '../../hooks/useToast'
-import { serverTable, useApi, usePaging } from '../../hooks/useApi'
+import { serverTable, useAdminEvent, useApi, usePaging } from '../../hooks/useApi'
 import { api, errorText } from '../../api/client'
 import {
   Button,
@@ -96,6 +96,7 @@ export default function DisputesPage() {
 
   const pg = usePaging({ status: tab, q: q.trim() || undefined }, 20)
   const res = useApi('/admin/finance/disputes', pg.query)
+  useAdminEvent('dispute:new', res.reload)
   const rows = res.data?.items || []
   const counts = res.data?.counts || {}
 

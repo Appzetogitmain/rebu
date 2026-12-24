@@ -48,6 +48,20 @@ import { useAgoraChannel } from '../../media/agora';
 const MAX_GUESTS = 2;
 const GOAL = 10000;
 
+/** Premium live: ask before the ticket is paid. Resolves true to go in. */
+const confirmTicket = (name, coins) =>
+  new Promise(resolve =>
+    Alert.alert(
+      'Premium live',
+      `A ticket for ${name}'s live costs ${coins} coins. You pay once for this live.`,
+      [
+        { text: 'Not now', style: 'cancel', onPress: () => resolve(false) },
+        { text: `Pay ${coins} coins`, onPress: () => resolve(true) },
+      ],
+      { onDismiss: () => resolve(false) },
+    ),
+  );
+
 export default function LiveRoomScreen({ navigation, route }) {
   useSecureScreen();
   const { host } = route.params;
@@ -142,8 +156,20 @@ export default function LiveRoomScreen({ navigation, route }) {
   // Join: the server charges premium tickets once, returns a viewer token.
   useEffect(() => {
     if (!liveId) return;
+    let gone = false; // screen closed before joining: never pay for a live we left
     (async () => {
       try {
+        const { live: info } = await get(`/lives/${liveId}`);
+        if (gone) return;
+        if (info.status === 'live' && info.premium && !info.me?.hasTicket) {
+          const ok = await confirmTicket(host.name, info.ticket);
+          if (gone) return;
+          if (!ok) {
+            left.current = true; // never joined, so nothing to leave
+            navigation.goBack();
+            return;
+          }
+        }
         const j = await post(`/lives/${liveId}/join`);
         if (typeof j.balance === 'number') setCoinsFromServer(j.balance);
         const { live: d } = await get(`/lives/${liveId}`);
@@ -154,6 +180,7 @@ export default function LiveRoomScreen({ navigation, route }) {
         setChat(c => [...c, ...(d.chat || []).map(fromServer)]);
         setAgora(j.agora);
       } catch (e) {
+        if (gone) return;
         // Premium ticket, or below the admin's minimum balance for lives.
         if (e.code === 'insufficient_coins') {
           Alert.alert(
@@ -175,6 +202,7 @@ export default function LiveRoomScreen({ navigation, route }) {
       }
     })();
     return () => {
+      gone = true;
       if (!left.current) post(`/lives/${liveId}/leave`).catch(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

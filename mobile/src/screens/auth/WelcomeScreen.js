@@ -141,12 +141,6 @@ export default function WelcomeScreen({ navigation }) {
             <FacebookF size={22} />
           </Pressable>
         </View>
-        <Pressable
-          onPress={() => navigation.navigate('EmailAuth')}
-          hitSlop={10}
-        >
-          <Txt style={styles.link}>Use email instead</Txt>
-        </Pressable>
         <Txt variant="tiny" center style={{ marginTop: 18, lineHeight: 17 }}>
           By tapping Continue, you agree to our{' '}
           <Txt variant="tiny" color={colors.primary}>
@@ -234,12 +228,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     ...shadow.soft,
-  },
-  link: {
-    fontFamily: fonts.bold,
-    fontSize: 14,
-    color: colors.ink,
-    marginTop: 16,
-    textDecorationLine: 'underline',
   },
 });

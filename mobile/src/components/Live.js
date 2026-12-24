@@ -13,6 +13,7 @@ import {
 import { colors, fonts, spacing } from '../theme';
 import { useApp } from '../context/AppContext';
 import { canGoLive } from '../utils/hosting';
+import { featureOn } from '../utils/appSettings';
 import { num } from '../utils/format';
 import Txt from './Txt';
 import { CoinIcon } from './CoinPill';
@@ -82,6 +83,7 @@ export function TopBarView({ right }) {
 /** The two big grey shortcuts under the top bar. */
 export function QuickActions() {
   const navigation = useNavigation();
+  const { config } = useApp();
   return (
     <View style={styles.actions}>
       <Pressable
@@ -91,13 +93,15 @@ export function QuickActions() {
         <Txt style={styles.actionEmoji}>🎙️</Txt>
         <Txt style={styles.actionText}>Audio rooms</Txt>
       </Pressable>
-      <Pressable
-        style={styles.action}
-        onPress={() => navigation.navigate('Spark')}
-      >
-        <Txt style={styles.actionEmoji}>⚡</Txt>
-        <Txt style={styles.actionText}>Random call</Txt>
-      </Pressable>
+      {featureOn(config, 'randomCall') ? (
+        <Pressable
+          style={styles.action}
+          onPress={() => navigation.navigate('Spark')}
+        >
+          <Txt style={styles.actionEmoji}>⚡</Txt>
+          <Txt style={styles.actionText}>Random call</Txt>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -159,7 +163,7 @@ export function LiveCard({ host, width, height = 266, onPress }) {
 export function CallFab() {
   const navigation = useNavigation();
   const { user, config } = useApp();
-  // Going live is for women only.
+  // Going live is for women only, and admins can switch it off.
   if (!canGoLive(user, config)) return null;
   return (
     <Pressable
@@ -167,7 +171,8 @@ export function CallFab() {
       onPress={() => navigation.navigate('GoLive')}
       hitSlop={6}
     >
-      <Video size={30} color={colors.white} fill={colors.white} />
+      <Video size={26} color={colors.white} fill={colors.white} />
+      <Txt style={styles.fabText}>Live</Txt>
     </Pressable>
   );
 }
@@ -197,7 +202,7 @@ export function Section({ title, onMore, children }) {
 }
 
 /** Row of round host photos, like the online circles in Chats. Online hosts get a green-tagged ring; offline ones a grey ring. */
-export function HostCircles({ title, hosts, online, empty, onPress }) {
+export function HostCircles({ title, hosts, online, live, empty, onPress }) {
   if (!hosts.length && !empty) return null;
   return (
     <View style={styles.circles}>
@@ -217,11 +222,25 @@ export function HostCircles({ title, hosts, online, empty, onPress }) {
               style={styles.circle}
               onPress={() => onPress(h)}
             >
-              <View style={[styles.circleRing, (online || h.online) && styles.circleRingOn]}>
+              <View
+                style={[
+                  styles.circleRing,
+                  (online || h.online) && styles.circleRingOn,
+                  live && styles.circleRingLive,
+                ]}
+              >
                 <Image
                   source={{ uri: h.photo }}
-                  style={[styles.circleImg, !(online || h.online) && styles.circleImgOff]}
+                  style={[
+                    styles.circleImg,
+                    !(online || live || h.online) && styles.circleImgOff,
+                  ]}
                 />
+                {live ? (
+                  <View style={styles.circleLive}>
+                    <Txt style={styles.circleLiveText}>LIVE</Txt>
+                  </View>
+                ) : null}
               </View>
               <Txt style={styles.circleName} numberOfLines={1}>
                 {h.name} {h.emoji || ''}
@@ -260,6 +279,19 @@ const styles = StyleSheet.create({
     borderColor: colors.borderStrong,
   },
   circleRingOn: { borderColor: colors.primary },
+  circleRingLive: { borderColor: '#E5383B' },
+  circleLive: {
+    position: 'absolute',
+    bottom: -7,
+    alignSelf: 'center',
+    backgroundColor: '#E5383B',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderWidth: 1.5,
+    borderColor: colors.white,
+  },
+  circleLiveText: { fontFamily: fonts.bold, fontSize: 10, color: colors.white },
   circleImg: { width: 66, height: 66, borderRadius: 33 },
   circleImgOff: { opacity: 0.6 },
   circleName: {
@@ -278,11 +310,18 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 1,
     elevation: 6,
     shadowColor: '#000',
     shadowOpacity: 0.2,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 3 },
+  },
+  fabText: {
+    fontFamily: fonts.bold,
+    fontSize: 12,
+    lineHeight: 14,
+    color: colors.white,
   },
   flex: { flex: 1 },
   top: {

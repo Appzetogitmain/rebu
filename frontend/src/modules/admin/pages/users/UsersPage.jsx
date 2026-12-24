@@ -108,7 +108,6 @@ export default function UsersPage() {
     { key: 'lastActive', label: 'Last active', serverSort: 'lastActive', render: u => <span className="a-muted a-nowrap">{ago(u.lastActive)}</span> },
     { key: 'coins', label: 'Coins', align: 'right', serverSort: 'coins', render: u => num(u.coins) },
     { key: 'spent', label: 'Spent', align: 'right', serverSort: 'spent', render: u => <b className="a-strong">{inr(u.spent)}</b> },
-    // TODO(api): GET /admin/users → items[].coinsBought (lifetime coins bought → sender frame). The column shows once it's sent.
     ...(rows?.some(u => u.coinsBought != null)
       ? [{ key: 'frame', label: 'Frame', render: u => <FrameChip tier={frameOf(db.config.senderTiers, u.coinsBought)} /> }]
       : []),

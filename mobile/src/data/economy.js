@@ -15,7 +15,9 @@ export const ECONOMY = {
     bonus: 0,
   },
   agencyCut: 10, // % of the host's share paid to their agency
-  withdrawFee: 2, // % fee on each withdrawal
+  tdsPct: 0, // % TDS deducted on each withdrawal (admin-controlled)
+  transferFeePct: 2, // % transfer fee deducted on each withdrawal (admin-controlled)
+  withdrawFee: 2, // derived legacy sum (tdsPct + transferFeePct)
   minWithdraw: 500,
   payoutTime: '24–48 hours',
   welcomeBonusCoins: 1000, // credited when a host is approved
@@ -32,6 +34,8 @@ export function applyEconomy(e) {
   for (const k of [
     'coinInr',
     'agencyCut',
+    'tdsPct',
+    'transferFeePct',
     'withdrawFee',
     'minWithdraw',
     'payoutTime',
@@ -39,7 +43,32 @@ export function applyEconomy(e) {
   ]) {
     if (e[k] !== undefined && e[k] !== null) ECONOMY[k] = e[k];
   }
+  if (e.tdsPct === undefined && e.transferFeePct === undefined && e.withdrawFee !== undefined) {
+    ECONOMY.tdsPct = 0;
+    ECONOMY.transferFeePct = e.withdrawFee;
+  }
   if (e.commission) ECONOMY.commission = { ...ECONOMY.commission, ...e.commission };
+}
+
+/** Match backend round2 math so withdrawal preview matches server deduction exactly. */
+export function withdrawalBreakdown(amount, econ = ECONOMY) {
+  const n = Number(amount) || 0;
+  const tdsPct = Number(econ?.tdsPct ?? ECONOMY.tdsPct ?? 0);
+  const transferFeePct = Number(
+    econ?.transferFeePct ?? ECONOMY.transferFeePct ?? econ?.withdrawFee ?? ECONOMY.withdrawFee ?? 0,
+  );
+  const tds = round2((n * tdsPct) / 100);
+  const transferFee = round2((n * transferFeePct) / 100);
+  const fee = round2(tds + transferFee);
+  return {
+    amount: round2(n),
+    tdsPct,
+    tds,
+    transferFeePct,
+    transferFee,
+    fee,
+    net: Math.max(0, round2(n - fee)),
+  };
 }
 
 export const SOURCES = {

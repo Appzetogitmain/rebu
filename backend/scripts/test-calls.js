@@ -58,8 +58,8 @@ async function startServer() {
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
-  server.logs = []
-  const keep = d => server.logs.push(String(d))
+  const logs = (server.logs = []) // output can still arrive after stopServer() clears `server`
+  const keep = d => logs.push(String(d))
   server.stdout.on('data', keep)
   server.stderr.on('data', keep)
   for (let i = 0; i < 100; i++) {

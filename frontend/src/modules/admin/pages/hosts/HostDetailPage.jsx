@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { AlertTriangle, Ban, BadgeCheck, Building2, Download, IndianRupee, Layers, Pencil, Percent, PowerOff, RotateCcw, ShieldOff, Star, UserX } from 'lucide-react'
 import { useStore } from '../../hooks/useStore'
 import { useToast } from '../../hooks/useToast'
-import { serverTable, useApi, usePaging } from '../../hooks/useApi'
+import { serverTable, useAdminEvent, useApi, usePaging } from '../../hooks/useApi'
 import { api, errorText } from '../../api/client'
 import { canAccess } from '../../routes/nav'
 import {
@@ -36,6 +36,15 @@ import { categoryOf } from '../../utils/levels'
 import { ago, date, dateTime, dayLabel, duration, exportCsv, inr, label, ms, num, pct } from '../../utils/format'
 
 const capOf = (levels, level) => levels.find(l => l.level === level)?.maxRate ?? Infinity
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+/** Her own switches in the app, in words. */
+const availabilityText = h => {
+  if (h.dnd) return 'Do Not Disturb'
+  if (h.busyMode) return 'Busy mode'
+  const on = [h.callTypes?.video && 'video calls', h.callTypes?.voice && 'audio calls'].filter(Boolean)
+  return `${on.length ? `Taking ${on.join(' and ')}` : 'Not taking calls'}${h.liveOn === false ? ' · live off' : ''}`
+}
 
 const callStatus = s => (s === 'ended' ? 'completed' : s === 'connected' || s === 'ringing' ? 'ongoing' : s)
 
@@ -526,6 +535,9 @@ function StatementTab({ id, name }) {
 export default function HostDetailPage() {
   const { id } = useParams()
   const res = useApi(`/admin/hosts/${id}`)
+  const { reload } = res
+  // She edited her profile or availability, or another admin changed something.
+  useAdminEvent('user:updated', useCallback(p => p?.id === id && reload(), [id, reload]))
   if (res.error?.status === 404 || res.error?.status === 400) {
     return (
       <>
@@ -623,6 +635,11 @@ function HostDetail({ d, reload }) {
         }
         actions={
           <>
+            {canAccess(me, 'users') ? (
+              <Link to={`/admin/users/${id}`} className="a-btn secondary">
+                User account
+              </Link>
+            ) : null}
             {h.online ? (
               <Button icon={PowerOff} onClick={() => setModal('offline')}>
                 Force offline
@@ -666,7 +683,6 @@ function HostDetail({ d, reload }) {
       <div className="a-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', marginBottom: 20 }}>
         <Stat label="Lifetime earned" value={inr(h.lifetime)} sub="net of commission" />
         <Stat label="Available" value={inr(h.available)} icon={IndianRupee} sub={`${inr(paidOut)} paid out`} />
-        {/* TODO(api): GET /admin/hosts/:id → host.giftCoins (lifetime gift coins received, what the level is based on). Shown once sent. */}
         {h.giftCoins != null ? <Stat label="Gift coins received" value={num(h.giftCoins)} sub={`level ${h.level}${category ? ` · ${category.name}` : ''}`} /> : null}
         <Stat label="Call minutes" value={num(h.callMinutes)} sub={`${num(calls.length)} recent calls`} />
         <Stat label="Rating" value={Number(h.rating || 0).toFixed(1)} icon={Star} sub={`${num(h.followers)} followers · ${num(h.ratingCount)} ratings`} />
@@ -717,6 +733,10 @@ function HostDetail({ d, reload }) {
                 <dd>{(h.languages || []).join(', ') || '—'}</dd>
                 <dt>Bio</dt>
                 <dd>{h.bio || <span className="a-faint">No bio</span>}</dd>
+                <dt>Availability</dt>
+                <dd>{availabilityText(h)}</dd>
+                <dt>Working hours</dt>
+                <dd>{h.schedule ? `${h.schedule.days.map(x => DAYS[x]).join(', ')} · ${h.schedule.start}–${h.schedule.end}` : 'Not set'}</dd>
                 <dt>Joined</dt>
                 <dd>
                   {date(h.joined)} <span className="a-muted">· {ago(h.joined)}</span>
@@ -874,7 +894,18 @@ function HostDetail({ d, reload }) {
               { key: 'id', label: 'Request', render: w => <span className="a-mono">{w.id.slice(-8)}</span> },
               { key: 'ts', label: 'Requested', sort: w => w.ts, render: w => <span className="a-nowrap">{dateTime(w.ts)}</span> },
               { key: 'amount', label: 'Amount', align: 'right', sort: w => w.amount, render: w => inr(w.amount) },
-              { key: 'fee', label: 'Fee', align: 'right', render: w => <span className="a-muted">{inr(w.fee)}</span> },
+              {
+                key: 'tds',
+                label: 'TDS',
+                align: 'right',
+                render: w => <span className="a-muted">{w.tds > 0 || w.transferFee > 0 || !w.fee ? inr(w.tds || 0) : '—'}</span>,
+              },
+              {
+                key: 'transferFee',
+                label: 'Transfer fee',
+                align: 'right',
+                render: w => <span className="a-muted">{inr(w.tds > 0 || w.transferFee > 0 ? w.transferFee || 0 : w.fee || 0)}</span>,
+              },
               { key: 'net', label: 'Net', align: 'right', sort: w => w.net, render: w => <b className="a-strong">{inr(w.net)}</b> },
               { key: 'method', label: 'Method', render: w => w.method?.label },
               {

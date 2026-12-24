@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { ah, paged, paging, parse } from '../../core/http.js'
 import { ApiError, badRequest, conflict, forbidden, notFound } from '../../core/errors.js'
 import { requireHost } from '../../core/auth.js'
+import { toAdmins } from '../../core/realtime.js'
 import { User, hostCategoryOf } from '../users/user.model.js'
 import { hostTargetRoutes } from './targets.js'
 import { dashRoutes } from './dashboard.routes.js'
@@ -108,10 +109,11 @@ hostRoutes.post(
     if (await HostApplication.exists({ user: req.user._id, status: 'pending' })) {
       throw conflict('Your application is already under review.')
     }
-    const agencyCode = data.agencyCode || undefined
+    const agencyCode = (settings.features?.agencies !== false && data.agencyCode) || undefined
     const flags = await applicationFlags({ agencyCode, bio: data.bio, dob: data.dob })
     let app = await HostApplication.create({ ...data, agencyCode, user: req.user._id, flags, status: 'pending' })
 
+    toAdmins('application:new', { id: String(app._id) })
     if (settings.hostApply.autoApprove) app = await approveApplication(app, 'Auto-approve')
     res.status(201).json({ application: appOut(app) })
   }),
@@ -244,6 +246,7 @@ hostRoutes.patch(
     if (patch.bio !== undefined) profileEdit = await submitProfileEdit(req.user, { bio: patch.bio })
     if (patch.languages) h.languages = patch.languages
     await req.user.save()
+    toAdmins('user:updated', { id: String(req.user._id) })
     res.json({ host: h.toObject(), user: req.user.toPublic(), profileEdit })
   }),
 )
@@ -253,6 +256,7 @@ hostRoutes.patch(
 hostRoutes.post(
   '/agency',
   ah(async (req, res) => {
+    if (getConfig().settings.features?.agencies === false) throw forbidden('Agencies are turned off right now.')
     const { code } = parse(z.object({ code: z.string().trim().min(2).max(20) }), req.body)
     const agency = await activeAgency(code)
     if (!agency) throw badRequest('That agency code isn’t valid.')
@@ -385,6 +389,7 @@ hostRoutes.post(
       const [d] = await Dispute.create([{ host: req.user._id, earning: e._id, reason }], { session: s })
       return { earning: e, dispute: d }
     })
+    toAdmins('dispute:new', { id: String(out.dispute._id) })
     res.status(201).json({ earning: earningOut(out.earning), dispute: out.dispute })
   }),
 )
@@ -456,6 +461,10 @@ hostRoutes.delete(
 const withdrawalOut = w => ({
   id: String(w._id),
   amount: w.amount,
+  tds: w.tds ?? 0,
+  tdsPct: w.tdsPct ?? 0,
+  transferFee: w.transferFee ?? 0,
+  transferFeePct: w.transferFeePct ?? 0,
   fee: w.fee,
   net: w.net,
   method: w.method,
@@ -496,14 +505,24 @@ hostRoutes.post(
       if (today + amount > economy.maxWithdrawPerDay) {
         throw badRequest(`You can withdraw up to ₹${economy.maxWithdrawPerDay} a day.`, { left: round2(Math.max(0, economy.maxWithdrawPerDay - today)) })
       }
-      const fee = round2((amount * economy.withdrawFee) / 100)
+      const tdsPct = Number(economy.tdsPct ?? 0)
+      const transferFeePct = Number(economy.transferFeePct ?? economy.withdrawFee ?? 0)
+      const tds = round2((amount * tdsPct) / 100)
+      const transferFee = round2((amount * transferFeePct) / 100)
+      const fee = round2(tds + transferFee)
+      const net = round2(amount - fee)
+      if (net <= 0) throw badRequest('Deductions exceed the withdrawal amount.')
       const [doc] = await Withdrawal.create(
         [
           {
             host: hostId,
             amount,
+            tds,
+            tdsPct,
+            transferFee,
+            transferFeePct,
             fee,
-            net: round2(amount - fee),
+            net,
             method: { methodId: m._id, kind: m.kind, label: m.label, holder: m.holder, upi: m.upi, account: maskAccount(m.account), ifsc: m.ifsc },
           },
         ],
@@ -511,6 +530,7 @@ hostRoutes.post(
       )
       return doc
     })
+    toAdmins('withdrawal:new', { id: String(w._id) })
     res.status(201).json({ withdrawal: withdrawalOut(w), balance: await hostBalance(hostId) })
   }),
 )

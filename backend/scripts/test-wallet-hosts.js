@@ -1,10 +1,10 @@
 // End-to-end checks for wallet / hosts / host routes on :4101 (db rebu_t1).
-import { connectDb, disconnectDb } from 'file:///D:/Appzeto-3/Rebu/backend/src/config/db.js'
-import { loadConfig } from 'file:///D:/Appzeto-3/Rebu/backend/src/modules/config/config.service.js'
-import { Agency, HostApplication } from 'file:///D:/Appzeto-3/Rebu/backend/src/modules/hosts/hosts.models.js'
-import { User } from 'file:///D:/Appzeto-3/Rebu/backend/src/modules/users/user.model.js'
-import { approveApplication, rejectApplication } from 'file:///D:/Appzeto-3/Rebu/backend/src/modules/hosts/hosts.service.js'
-import { chargeUserPayHost } from 'file:///D:/Appzeto-3/Rebu/backend/src/modules/wallet/economy.service.js'
+import { connectDb, disconnectDb } from '../src/config/db.js'
+import { loadConfig } from '../src/modules/config/config.service.js'
+import { Agency, HostApplication } from '../src/modules/hosts/hosts.models.js'
+import { User } from '../src/modules/users/user.model.js'
+import { approveApplication, rejectApplication } from '../src/modules/hosts/hosts.service.js'
+import { chargeUserPayHost } from '../src/modules/wallet/economy.service.js'
 
 // Never run against the dev database by accident: these tests spend coins.
 if (/\/rebu(\?|$)/.test(process.env.MONGO_URI || '') && !process.env.FORCE) {
@@ -207,7 +207,7 @@ r = await call('PATCH', '/host/me', riya.token, { rates: { video: 40 } })
 // Some paid activity: demo user pays Kavya for a 3-min call + chat.
 const kavya = await User.findOne({ phone: APPLICANT })
 const demoU = await User.findOne({ phone: '9999999999' })
-const fakeCall = { kind: 'Call', id: new (await import('file:///D:/Appzeto-3/Rebu/backend/node_modules/mongoose/index.js')).default.Types.ObjectId() }
+const fakeCall = { kind: 'Call', id: new (await import('mongoose')).default.Types.ObjectId() }
 for (let i = 0; i < 3; i++) {
   await chargeUserPayHost({ userId: demoU._id, hostId: kavya._id, coins: 40, source: 'video', txnType: 'call', title: 'Video call', ref: fakeCall, minutes: 1, fromName: 'Arjun' })
 }
@@ -268,13 +268,23 @@ const [w1, w2] = await Promise.all([
 ])
 ok([w1, w2].filter(x => x.status === 201).length === 1 && [w1, w2].some(x => x.status === 400), `concurrent withdrawals: only one of 2×₹${amt} succeeds`, [w1.status, w2.status, w1.body, w2.body])
 const wOk = [w1, w2].find(x => x.status === 201).body
-ok(wOk.withdrawal.fee === Math.round(amt * 2) / 100 && wOk.withdrawal.net === amt - wOk.withdrawal.fee && wOk.withdrawal.method.account === '••9012', 'fee 2%, net, masked snapshot', wOk.withdrawal)
+const expTds = Math.round(amt * 0) / 100
+const expTransferFee = Math.round(amt * 2) / 100
+ok(
+  wOk.withdrawal.tds === expTds &&
+    wOk.withdrawal.transferFee === expTransferFee &&
+    wOk.withdrawal.fee === Math.round((expTds + expTransferFee) * 100) / 100 &&
+    wOk.withdrawal.net === Math.round((amt - wOk.withdrawal.fee) * 100) / 100 &&
+    wOk.withdrawal.method.account === '••9012',
+  'tds 0%, transferFee 2%, net, masked snapshot',
+  wOk.withdrawal,
+)
 r = await call('GET', '/host/withdrawals', A)
 ok(r.body.total === 1 && r.body.balance.pendingPayout === amt, 'GET /host/withdrawals')
 // Daily cap: a ₹49,900 payout already today + ₹50,000 adjustment so balance isn't the limit.
-const { adjustEarnings } = await import('file:///D:/Appzeto-3/Rebu/backend/src/modules/wallet/economy.service.js')
-const { Withdrawal } = await import('file:///D:/Appzeto-3/Rebu/backend/src/modules/earnings/earnings.models.js')
-await Withdrawal.create({ host: kavya._id, amount: 49900, fee: 0, net: 49900, status: 'paid' })
+const { adjustEarnings } = await import('../src/modules/wallet/economy.service.js')
+const { Withdrawal } = await import('../src/modules/earnings/earnings.models.js')
+await Withdrawal.create({ host: kavya._id, amount: 49900, tds: 0, tdsPct: 0, transferFee: 0, transferFeePct: 0, fee: 0, net: 49900, status: 'paid' })
 await adjustEarnings(kavya._id, 51000, 'test top-up')
 r = await call('POST', '/host/withdrawals', A, { amount: 500, methodId: upiId })
 ok(r.status === 400 && /a day/.test(r.body.error.message), 'daily cap → 400', r.body)

@@ -20,7 +20,7 @@ import { colors, fonts, radius, spacing } from '../../theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { listRooms } from '../../api/rooms';
 import { useApp } from '../../context/AppContext';
-import { canGoLive } from '../../utils/hosting';
+import { canCreateRoom } from '../../utils/hosting';
 import Screen from '../../components/Screen';
 import Txt from '../../components/Txt';
 import Input from '../../components/Input';
@@ -76,7 +76,7 @@ export function RoomCard({ room, onPress }) {
 export default function RoomsScreen({ navigation, route, kind }) {
   const insets = useSafeAreaInsets();
   const { user, config } = useApp();
-  const mayCreate = canGoLive(user, config); // creating a room is for women only
+  const mayCreate = canCreateRoom(user, config); // women only, unless rooms are off
   const [rooms, setRooms] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const load = useCallback(

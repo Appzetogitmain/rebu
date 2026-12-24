@@ -26,11 +26,7 @@ const TABS = [
 ]
 
 const LOGIN_METHODS = [
-  ['phone', 'Phone number + OTP', 'The default sign-in. Most users in India use this.'],
-  ['google', 'Google', 'One-tap sign-in with a Google account.'],
-  ['apple', 'Apple', 'Sign in with Apple. Required by the App Store when other social logins are offered on iOS.'],
-  ['facebook', 'Facebook', 'Sign in with a Facebook account.'],
-  ['email', 'Email', 'Email and password, mainly for users without a phone number.'],
+  ['phone', 'Phone number + OTP', 'The only sign-in the app has, so it stays on.'],
 ]
 
 const FEATURES = [
@@ -42,9 +38,9 @@ const FEATURES = [
   ['moments', 'Moments', 'The Moments feed: posting, liking and commenting.'],
   ['gifts', 'Gifts', 'Sending gifts in calls, lives, rooms and chats.'],
   ['chat', 'Paid chat', 'Paid text messages to hosts. Chats become read-only when off.'],
-  ['screenshotBlock', 'Screenshot & recording block', 'Blocks screenshots and screen recording on chats, calls and lives.'],
+  ['screenshotBlock', 'Screenshot & recording block', 'Blocks screenshots and screen recording on the chat screens (Android).'],
   ['hostApplications', 'Host applications', 'The “Become a host” entry. New people can’t apply while off.'],
-  ['agencies', 'Agencies', 'Agency codes during host sign-up and agency earnings share.'],
+  ['agencies', 'Agencies', 'Joining an agency with a code, at host sign-up and later. Hosts already in an agency keep it, and its share.'],
 ]
 
 /** Number field that keeps the draft numeric. */
@@ -216,16 +212,15 @@ const generalError = d => {
 }
 
 function LoginTab({ d, set }) {
-  const on = Object.values(d.login).filter(Boolean).length
   const otp = patch => set({ otp: { ...d.otp, ...patch } })
   return (
     <div className="a-stack">
-      <Card title="Login methods" subtitle="At least one method must stay on.">
+      <Card title="Login methods" subtitle="Google, Apple, Facebook and email sign-in aren’t built in the app yet.">
         {LOGIN_METHODS.map(([key, title, desc]) => (
           <Setting key={key} title={title} description={desc}>
             <Switch
               checked={d.login[key]}
-              disabled={d.login[key] && on === 1}
+              disabled={d.login[key]}
               onChange={v => set({ login: { ...d.login, [key]: v } })}
             />
           </Setting>
@@ -233,9 +228,6 @@ function LoginTab({ d, set }) {
       </Card>
       <Card title="OTP" subtitle="Used for phone sign-in and when changing a phone number.">
         <div className="a-grid c2">
-          <Field label="SMS provider">
-            <Select value={d.otp.provider} onChange={e => otp({ provider: e.target.value })} options={['MSG91', 'Twilio', 'Firebase']} />
-          </Field>
           <Field label="Code length">
             <Select
               value={String(d.otp.length)}
@@ -311,7 +303,7 @@ const testOtpError = o => {
 }
 
 const loginError = d => {
-  if (!Object.values(d.login).some(Boolean)) return 'Keep at least one login method on'
+  if (!d.login.phone) return 'Phone sign-in must stay on'
   if (testNumberError(d.otp) || testOtpError(d.otp)) return testNumberError(d.otp) || testOtpError(d.otp)
   const { expirySecs, resendSecs } = d.otp
   if (!(expirySecs >= 60 && expirySecs <= 900)) return 'OTP expiry must be 60–900 seconds'
@@ -421,14 +413,11 @@ function ModerationTab({ d, set }) {
         <ChipEditor values={d.moderation.autoFlagKeywords} lower onChange={autoFlagKeywords => m({ autoFlagKeywords })} placeholder="Add a word or phrase" />
       </Card>
       <Card title="Rules">
-        <Setting title="Block contact sharing" description="Hides phone numbers, UPI IDs and social handles in chats and replaces them with ••••.">
+        <Setting title="Block contact sharing" description="Messages with phone numbers or email addresses aren’t sent.">
           <Switch checked={d.moderation.blockContactSharing} onChange={v => m({ blockContactSharing: v })} />
         </Setting>
         <Setting title="Auto-suspend after reports" description="Suspends an account pending review once it gets this many open reports. 0 turns it off.">
           <NumInput value={d.moderation.maxReportsBeforeAutoSuspend} min={0} max={100} onChange={v => m({ maxReportsBeforeAutoSuspend: v })} />
-        </Setting>
-        <Setting title="Keep live recordings for review" description="Stores live streams for 7 days so reports can be checked.">
-          <Switch checked={d.moderation.liveRecordingForReview} onChange={v => m({ liveRecordingForReview: v })} />
         </Setting>
       </Card>
     </div>

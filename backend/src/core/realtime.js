@@ -62,4 +62,6 @@ export const awayMs = userId => (online.has(String(userId)) ? 0 : Date.now() - (
 export const toUser = (userId, event, payload) => io?.to(`user:${userId}`).emit(event, payload)
 /** Emit to everyone in a live / room. */
 export const toLive = (liveId, event, payload) => io?.to(`live:${liveId}`).emit(event, payload)
+/** Emit to every signed-in app (not the admin panel). */
+export const toApps = (event, payload) => io?.except('admin').emit(event, payload)
 export const toAdmins = (event, payload) => io?.to('admin').emit(event, payload)

@@ -1,6 +1,6 @@
 import React, { useCallback } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Image, Pressable, StyleSheet, View } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import {
   Backpack,
@@ -32,6 +32,7 @@ import ListRow, { Card } from '../../components/ListRow';
 import { VipBadge } from '../../components/Social';
 import { CoinIcon } from '../../components/CoinPill';
 import { canApplyToHost } from '../../utils/hosting';
+import { featureOn } from '../../utils/appSettings';
 import { APP_VERSION } from '../../api/client';
 
 const TOOLS = [
@@ -84,7 +85,7 @@ function SenderFrameCard({ tier, tiers, bought, onPress }) {
   );
 }
 
-export default function MyProfileScreen({ navigation }) {
+export default function MyProfileScreen({ navigation, inTab }) {
   const {
     user,
     coins,
@@ -115,7 +116,7 @@ export default function MyProfileScreen({ navigation }) {
 
   return (
     <Screen scroll>
-      <Header title="Me" />
+      {inTab ? null : <Header title="Me" />}
       <Pressable
         style={styles.header}
         onPress={() => navigation.navigate('EditProfile')}
@@ -324,6 +325,7 @@ export default function MyProfileScreen({ navigation }) {
         />
         {isHost ||
         hostApp.status !== 'none' ||
+        !featureOn(config, 'hostApplications') ||
         !canApplyToHost(user, config) ? null : (
           <ListRow
             icon={Crown}
@@ -372,7 +374,18 @@ export default function MyProfileScreen({ navigation }) {
           title="Terms & policies"
           onPress={() => navigation.navigate('Content', { page: 'terms' })}
         />
-        <ListRow icon={LogOut} title="Log out" danger onPress={signOut} last />
+        <ListRow
+          icon={LogOut}
+          title="Log out"
+          danger
+          onPress={() =>
+            Alert.alert('Log out?', 'You can log in again with your number.', [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Log out', style: 'destructive', onPress: signOut },
+            ])
+          }
+          last
+        />
       </Card>
       <Txt variant="tiny" center style={styles.version}>
         REBU v{APP_VERSION}

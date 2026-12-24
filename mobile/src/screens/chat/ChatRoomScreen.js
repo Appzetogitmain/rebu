@@ -35,6 +35,7 @@ import { toBubble } from '../../api/chat';
 import { findHost, toAppHost } from '../../api/hosts';
 import { useSocketEvent } from '../../api/socket';
 import { useApp } from '../../context/AppContext';
+import { featureOn } from '../../utils/appSettings';
 import Txt from '../../components/Txt';
 import GiftArt from '../../components/GiftArt';
 import Avatar from '../../components/Avatar';
@@ -191,6 +192,7 @@ export default function ChatRoomScreen({ navigation, route }) {
       id: chat.userId,
     };
   const { user: me, isHost, setCoinsFromServer, config, greet } = useApp();
+  const chatOn = featureOn(config, 'chat');
   const messageCost = config?.economy?.messageCost ?? MESSAGE_COST;
   const [needCoins, setNeedCoins] = useState(false);
   const [notice, setNotice] = useState('');
@@ -455,14 +457,19 @@ export default function ChatRoomScreen({ navigation, route }) {
             value={text}
             onChangeText={setText}
             placeholder={
-              isHost ? 'Type a message…' : `Message · ${messageCost} coins`
+              !chatOn
+                ? 'Chat is turned off right now'
+                : isHost
+                ? 'Type a message…'
+                : `Message · ${messageCost} coins`
             }
+            editable={chatOn}
             placeholderTextColor={colors.textFaint}
             style={styles.input}
             multiline
             onFocus={() => setEmoji(false)}
           />
-          <Pressable onPress={send}>
+          <Pressable onPress={send} disabled={!chatOn}>
             <LinearGradient colors={colors.gradient} style={styles.send}>
               <Send size={18} color={colors.white} />
             </LinearGradient>

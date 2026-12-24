@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, Banknote, Check, CircleCheck, Clock, Download, Hourglass, Landmark, Send, Smartphone, TriangleAlert, X } from 'lucide-react'
 import { useStore } from '../../hooks/useStore'
 import { useToast } from '../../hooks/useToast'
-import { serverTable, useApi, usePaging } from '../../hooks/useApi'
+import { serverTable, useAdminEvent, useApi, usePaging } from '../../hooks/useApi'
 import { api, errorText } from '../../api/client'
 import {
   Badge,
@@ -110,6 +110,7 @@ export default function WithdrawalsPage() {
 
   const pg = usePaging({ status: tab, kind, q: q.trim() || undefined }, 20)
   const res = useApi('/admin/finance/withdrawals', pg.query)
+  useAdminEvent('withdrawal:new', res.reload)
   const rows = res.data?.items || []
   const totals = res.data?.totals || {}
   const tot = st => totals[st] || { count: 0, amount: 0, net: 0 }
@@ -185,7 +186,22 @@ export default function WithdrawalsPage() {
       render: x => <Who src={x.hostAvatar} name={x.hostName} sub={x.hostId} size={32} to={`/admin/hosts/${x.hostId}`} />,
     },
     { key: 'amount', label: 'Amount', align: 'right', serverSort: 'amount', render: x => inr(x.amount) },
-    { key: 'fee', label: 'Fee', align: 'right', render: x => <span className="a-muted">{inr(x.fee)}</span> },
+    {
+      key: 'tds',
+      label: 'TDS',
+      align: 'right',
+      render: x => <span className="a-muted">{x.tds > 0 || x.transferFee > 0 || !x.fee ? inr(x.tds || 0) : '—'}</span>,
+    },
+    {
+      key: 'transferFee',
+      label: 'Transfer fee',
+      align: 'right',
+      render: x => (
+        <span className="a-muted" title={x.tds === 0 && x.transferFee === 0 && x.fee > 0 ? 'Legacy combined fee' : undefined}>
+          {inr(x.tds > 0 || x.transferFee > 0 ? x.transferFee || 0 : x.fee || 0)}
+        </span>
+      ),
+    },
     { key: 'net', label: 'Net payable', align: 'right', render: x => <b className="a-strong">{inr(x.net)}</b> },
     { key: 'method', label: 'Method', render: x => <MethodCell m={x.method} /> },
     { key: 'kyc', label: 'KYC name', render: x => <NameCheck ok={nameOk(x)} /> },
@@ -229,7 +245,11 @@ export default function WithdrawalsPage() {
                 { label: 'Host ID', value: x => x.hostId },
                 { label: 'Host', value: x => x.hostName },
                 { label: 'Amount (INR)', value: x => x.amount },
-                { label: 'Fee (INR)', value: x => x.fee },
+                { label: 'TDS (INR)', value: x => x.tds ?? 0 },
+                { label: 'TDS (%)', value: x => x.tdsPct ?? 0 },
+                { label: 'Transfer fee (INR)', value: x => x.transferFee ?? 0 },
+                { label: 'Transfer fee (%)', value: x => x.transferFeePct ?? 0 },
+                { label: 'Total Fee (INR)', value: x => x.fee },
                 { label: 'Net payable (INR)', value: x => x.net },
                 { label: 'Method', value: x => x.method.kind.toUpperCase() },
                 { label: 'Account', value: x => x.method.label },
@@ -269,9 +289,10 @@ export default function WithdrawalsPage() {
           </Link>
         }
       >
-        <div className="a-grid c4">
+        <div className="a-grid c5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
           <RuleItem title="Minimum withdrawal" value={inr(economy.minWithdraw)} />
-          <RuleItem title="Withdrawal fee" value={pct(economy.withdrawFee)} />
+          <RuleItem title="TDS" value={pct(economy.tdsPct ?? 0)} />
+          <RuleItem title="Transfer fee" value={pct(economy.transferFeePct ?? economy.withdrawFee ?? 0)} />
           <RuleItem title="Payout time" value={economy.payoutTime} />
           <RuleItem title="Max per day" value={inr(economy.maxWithdrawPerDay)} />
         </div>
@@ -360,7 +381,9 @@ export default function WithdrawalsPage() {
               <div>
                 <div className="a-stat-value">{inr(w.net)}</div>
                 <div className="a-muted a-small">
-                  net payable · {inr(w.amount)} − {inr(w.fee)} fee
+                  {w.tds > 0 || w.transferFee > 0
+                    ? `net payable · ${inr(w.amount)} − ${inr(w.tds || 0)} TDS − ${inr(w.transferFee || 0)} transfer fee`
+                    : `net payable · ${inr(w.amount)} − ${inr(w.fee)} fee`}
                 </div>
               </div>
               <Status value={w.status} />
@@ -402,10 +425,26 @@ export default function WithdrawalsPage() {
             <dl className="a-dl">
               <dt>Amount</dt>
               <dd>{inr(w.amount)}</dd>
-              <dt>Fee</dt>
-              <dd>
-                {inr(w.fee)} <span className="a-muted">({pct(w.amount ? (w.fee / w.amount) * 100 : 0, 1)})</span>
-              </dd>
+              {w.tds > 0 || w.transferFee > 0 || !w.fee ? (
+                <>
+                  <dt>TDS</dt>
+                  <dd>
+                    {inr(w.tds || 0)} <span className="a-muted">({pct(w.tdsPct ?? (w.amount ? ((w.tds || 0) / w.amount) * 100 : 0), 1)})</span>
+                  </dd>
+                  <dt>Transfer fee</dt>
+                  <dd>
+                    {inr(w.transferFee || 0)}{' '}
+                    <span className="a-muted">({pct(w.transferFeePct ?? (w.amount ? ((w.transferFee || 0) / w.amount) * 100 : 0), 1)})</span>
+                  </dd>
+                </>
+              ) : (
+                <>
+                  <dt>Fee (legacy)</dt>
+                  <dd>
+                    {inr(w.fee)} <span className="a-muted">({pct(w.amount ? (w.fee / w.amount) * 100 : 0, 1)})</span>
+                  </dd>
+                </>
+              )}
               <dt>Net payable</dt>
               <dd>{inr(w.net)}</dd>
               <dt>Method</dt>

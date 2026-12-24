@@ -14,7 +14,7 @@ import {
 } from 'lucide-react-native';
 import { colors, fonts, radius, spacing } from '../../theme';
 import { useApp } from '../../context/AppContext';
-import { ECONOMY, inr, timeLabel } from '../../data/economy';
+import { ECONOMY, inr, timeLabel, withdrawalBreakdown } from '../../data/economy';
 import Screen from '../../components/Screen';
 import Header from '../../components/Header';
 import Txt from '../../components/Txt';
@@ -118,6 +118,7 @@ export default function WithdrawScreen({ navigation }) {
   useSecureScreen();
   const {
     user,
+    config,
     hostApp,
     balance,
     withdrawals,
@@ -136,7 +137,11 @@ export default function WithdrawScreen({ navigation }) {
 
   const holder = hostApp.data?.name || user.name;
   const n = Number(amount) || 0;
-  const fee = Math.round((n * ECONOMY.withdrawFee) / 100);
+  const { tdsPct, tds, transferFeePct, transferFee, net } = withdrawalBreakdown(
+    n,
+    config?.economy || ECONOMY,
+  );
+  const fmtPct = v => (Number.isInteger(v) ? `${v}%` : `${Number(v.toFixed(1))}%`);
   const method = payoutMethods.find(m => m.id === methodId);
   const error =
     n > available
@@ -191,9 +196,7 @@ export default function WithdrawScreen({ navigation }) {
         <View style={styles.pad}>
           <Button
             title={
-              method
-                ? `Withdraw ${inr(Math.max(0, n - fee))}`
-                : 'Add a payout account first'
+              method ? `Withdraw ${inr(net)}` : 'Add a payout account first'
             }
             disabled={!valid}
             onPress={() => setConfirm(true)}
@@ -290,15 +293,21 @@ export default function WithdrawScreen({ navigation }) {
             <Txt variant="label">{inr(n)}</Txt>
           </View>
           <View style={styles.line}>
-            <Txt variant="small">Fee ({ECONOMY.withdrawFee}%)</Txt>
+            <Txt variant="small">TDS ({fmtPct(tdsPct)})</Txt>
             <Txt variant="label" color={colors.danger}>
-              −{inr(fee)}
+              −{inr(tds)}
+            </Txt>
+          </View>
+          <View style={styles.line}>
+            <Txt variant="small">Transfer fee ({fmtPct(transferFeePct)})</Txt>
+            <Txt variant="label" color={colors.danger}>
+              −{inr(transferFee)}
             </Txt>
           </View>
           <View style={[styles.line, styles.lineTotal]}>
             <Txt variant="label">You receive</Txt>
             <Txt variant="label" color={colors.success}>
-              {inr(Math.max(0, n - fee))}
+              {inr(net)}
             </Txt>
           </View>
         </Card>
@@ -331,6 +340,13 @@ export default function WithdrawScreen({ navigation }) {
                     <Txt variant="label">{inr(w.net)}</Txt>
                     <Txt variant="small">
                       {w.method.label} · {timeLabel(w.ts)}
+                    </Txt>
+                    <Txt variant="tiny" color={colors.textMuted}>
+                      {w.tds > 0 || w.transferFee > 0 || !w.fee
+                        ? `TDS ${inr(w.tds || 0)} · Transfer fee ${inr(
+                            w.transferFee || 0,
+                          )}`
+                        : `Fee ${inr(w.fee)}`}
                     </Txt>
                   </View>
                   <View
@@ -372,13 +388,21 @@ export default function WithdrawScreen({ navigation }) {
           <Txt variant="label">{inr(n)}</Txt>
         </View>
         <View style={styles.line}>
-          <Txt variant="small">Fee</Txt>
-          <Txt variant="label">−{inr(fee)}</Txt>
+          <Txt variant="small">TDS ({fmtPct(tdsPct)})</Txt>
+          <Txt variant="label" color={colors.danger}>
+            −{inr(tds)}
+          </Txt>
+        </View>
+        <View style={styles.line}>
+          <Txt variant="small">Transfer fee ({fmtPct(transferFeePct)})</Txt>
+          <Txt variant="label" color={colors.danger}>
+            −{inr(transferFee)}
+          </Txt>
         </View>
         <View style={[styles.line, styles.lineTotal]}>
           <Txt variant="label">You receive</Txt>
           <Txt variant="label" color={colors.success}>
-            {inr(n - fee)}
+            {inr(net)}
           </Txt>
         </View>
         <Button

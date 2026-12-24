@@ -20,7 +20,6 @@ const FIELDS = [
   { path: 'coinInr', label: 'Coin value', kind: 'rate' },
   ...SOURCES.map(s => ({ path: `commission.${s.value}`, label: `${s.label} commission`, kind: 'pct' })),
   { path: 'agencyCut', label: 'Agency cut', kind: 'pct' },
-  { path: 'withdrawFee', label: 'Withdrawal fee', kind: 'pct' },
   { path: 'minWithdraw', label: 'Minimum withdrawal', kind: 'inr' },
   { path: 'maxWithdrawPerDay', label: 'Max withdrawal per day', kind: 'inr' },
   { path: 'payoutTime', label: 'Payout time', kind: 'text' },
@@ -245,14 +244,15 @@ export default function EconomyPage() {
             </div>
           </Card>
 
-          <Card title="Withdrawals" subtitle="Rules for host payouts">
-            <div className="a-grid c2">
-              {field('withdrawFee', { affix: '%', hint: 'Deducted from every withdrawal' })}
+          <Card title="Withdrawals" subtitle="Limits & payout time for host withdrawals">
+            <div className="a-grid c3">
               {field('minWithdraw', { affix: '₹' })}
               {field('maxWithdrawPerDay', { affix: '₹' })}
               {field('payoutTime', { hint: 'Shown to hosts, e.g. “24–48 hours”' })}
             </div>
           </Card>
+
+          <PayoutFeesCard />
 
           <Card title="Users & hosts" subtitle="Starter coins, chat pricing and live entry">
             <div className="a-grid c2">
@@ -321,7 +321,11 @@ export default function EconomyPage() {
             <div className="a-stack" style={{ gap: 10 }}>
               <Glance icon={Coins} label="1 coin settles at" value={inr(coinInr)} />
               <Glance icon={Percent} label="Video call commission" value={pct(live('commission.video'))} />
-              <Glance icon={Wallet} label="Withdrawal" value={`${pct(live('withdrawFee'))} fee · min ${inr(live('minWithdraw'))}`} />
+              <Glance
+                icon={Wallet}
+                label="Withdrawal"
+                value={`TDS ${pct(economy.tdsPct ?? 0)} · Fee ${pct(economy.transferFeePct ?? economy.withdrawFee ?? 0)}`}
+              />
               <Glance icon={Users} label="Signup gift" value={`${num(live('newUserCoins'))} coins`} />
               <Glance icon={Radio} label="To join a live" value={live('minLiveBalance') ? `${num(live('minLiveBalance'))}+ coins` : 'No minimum'} />
             </div>
@@ -331,6 +335,143 @@ export default function EconomyPage() {
 
       {dirty ? <SaveBar count={changed.length} invalid={invalid} saving={saving} onDiscard={discard} onSave={save} /> : null}
     </>
+  )
+}
+
+/** Dedicated module for admin-only withdrawal deductions (TDS & Transfer fee). */
+function PayoutFeesCard() {
+  const { db, setConfig } = useStore()
+  const toast = useToast()
+  const economy = db.config.economy
+  const savedTds = economy.tdsPct ?? 0
+  const savedFee = economy.transferFeePct ?? economy.withdrawFee ?? 0
+  const [tdsRaw, setTdsRaw] = useState(() => String(savedTds))
+  const [feeRaw, setFeeRaw] = useState(() => String(savedFee))
+  const [saving, setSaving] = useState(false)
+
+  const parsePct = raw => (raw.trim() === '' ? NaN : Number(raw))
+  const tdsVal = parsePct(tdsRaw)
+  const feeVal = parsePct(feeRaw)
+  const tdsErr = !Number.isFinite(tdsVal) ? 'Enter a number' : tdsVal < 0 || tdsVal > 90 ? 'Must be 0–90%' : null
+  const feeErr = !Number.isFinite(feeVal) ? 'Enter a number' : feeVal < 0 || feeVal > 90 ? 'Must be 0–90%' : null
+  const sumErr = !tdsErr && !feeErr && tdsVal + feeVal > 90 ? 'TDS + Transfer fee together cannot exceed 90%' : null
+  const invalid = !!(tdsErr || feeErr || sumErr)
+  const dirty = tdsVal !== savedTds || feeVal !== savedFee
+
+  const pTds = tdsErr ? savedTds : tdsVal
+  const pFee = feeErr ? savedFee : feeVal
+  const sample = 1000
+  const sampleTds = Math.round(((sample * pTds) / 100) * 100) / 100
+  const sampleFee = Math.round(((sample * pFee) / 100) * 100) / 100
+  const sampleNet = Math.round((sample - sampleTds - sampleFee) * 100) / 100
+
+  const save = async () => {
+    setSaving(true)
+    try {
+      const next = {
+        ...economy,
+        tdsPct: tdsVal,
+        transferFeePct: feeVal,
+        withdrawFee: Math.round((tdsVal + feeVal) * 100) / 100,
+      }
+      const saved = await setConfig('economy', next)
+      setTdsRaw(String(saved.tdsPct ?? tdsVal))
+      setFeeRaw(String(saved.transferFeePct ?? feeVal))
+      toast(`TDS (${pct(saved.tdsPct ?? tdsVal)}) & Transfer fee (${pct(saved.transferFeePct ?? feeVal)}) saved`)
+    } catch (e) {
+      toast(errorText(e), 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Card
+      title="TDS & Transfer Fee"
+      subtitle="Admin-only withdrawal deductions shown separately to hosts (TDS first, then Transfer fee)"
+      actions={
+        <div className="a-row" style={{ gap: 8 }}>
+          {dirty ? (
+            <Button
+              size="sm"
+              icon={Undo2}
+              onClick={() => {
+                setTdsRaw(String(savedTds))
+                setFeeRaw(String(savedFee))
+              }}
+            >
+              Reset
+            </Button>
+          ) : null}
+          <Button size="sm" variant="primary" icon={Save} disabled={!dirty || invalid || saving} onClick={save}>
+            {saving ? 'Saving…' : 'Save'}
+          </Button>
+        </div>
+      }
+    >
+      <div className="a-stack">
+        <div className="a-grid c2">
+          <Field
+            label={
+              <span className="a-row" style={{ gap: 6 }}>
+                TDS
+                {tdsVal !== savedTds ? <Badge tone="warning">Edited</Badge> : null}
+              </span>
+            }
+            hint={tdsVal !== savedTds && !tdsErr ? `Saved: ${pct(savedTds)} · Tax deducted at source` : 'Tax deducted at source on every withdrawal'}
+            error={tdsErr}
+          >
+            <Input
+              type="number"
+              inputMode="decimal"
+              step="0.5"
+              min="0"
+              max="90"
+              affix="%"
+              value={tdsRaw}
+              onChange={e => setTdsRaw(e.target.value)}
+            />
+          </Field>
+          <Field
+            label={
+              <span className="a-row" style={{ gap: 6 }}>
+                Transfer fee
+                {feeVal !== savedFee ? <Badge tone="warning">Edited</Badge> : null}
+              </span>
+            }
+            hint={feeVal !== savedFee && !feeErr ? `Saved: ${pct(savedFee)} · Bank / UPI transfer charge` : 'Bank / UPI transfer charge on every withdrawal'}
+            error={feeErr || sumErr}
+          >
+            <Input
+              type="number"
+              inputMode="decimal"
+              step="0.5"
+              min="0"
+              max="90"
+              affix="%"
+              value={feeRaw}
+              onChange={e => setFeeRaw(e.target.value)}
+            />
+          </Field>
+        </div>
+
+        <div style={{ padding: 12, borderRadius: 'var(--radius-sm)', background: 'var(--surface-2)' }}>
+          <div className="a-small a-strong" style={{ marginBottom: 6 }}>
+            Preview on a {inr(sample)} withdrawal
+          </div>
+          <div className="a-stack" style={{ gap: 4 }}>
+            <Line label={`TDS (${pct(pTds)})`} value={`− ${inr(sampleTds)}`} />
+            <Line label={`Transfer fee (${pct(pFee)})`} value={`− ${inr(sampleFee)}`} />
+            <div className="a-divider" style={{ margin: '2px 0' }} />
+            <Line label="Host receives" value={inr(sampleNet)} strong />
+          </div>
+        </div>
+
+        <div className="a-small a-muted">
+          Controlled by Admin only. Applied automatically to new withdrawal requests; past withdrawals keep their frozen TDS and Transfer fee values.
+        </div>
+      </div>
+    </Card>
   )
 }
 

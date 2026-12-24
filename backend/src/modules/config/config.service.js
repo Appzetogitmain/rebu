@@ -32,6 +32,13 @@ export async function loadConfig() {
   out.settings.limits = { ...DEFAULT_CONFIG.settings.limits, ...out.settings.limits }
   out.settings.hostApply = { ...DEFAULT_CONFIG.settings.hostApply, ...out.settings.hostApply }
   out.economy = { ...DEFAULT_CONFIG.economy, ...out.economy }
+  // Backfill separate TDS / Transfer fee on servers saved with only withdrawFee.
+  const savedEcon = rows.find(r => r.key === 'economy')?.value
+  if (savedEcon && savedEcon.tdsPct === undefined && savedEcon.transferFeePct === undefined) {
+    out.economy.tdsPct = 0
+    out.economy.transferFeePct = Number(savedEcon.withdrawFee ?? DEFAULT_CONFIG.economy.transferFeePct)
+  }
+  out.economy.withdrawFee = Math.round(((out.economy.tdsPct || 0) + (out.economy.transferFeePct || 0)) * 100) / 100
   // Gifts saved before animations existed get the bundled one for their key.
   const anim = Object.fromEntries(DEFAULT_CONFIG.gifts.map(g => [g.key, g.animation]))
   out.gifts = out.gifts.map(g => (g.animation === undefined && anim[g.key] ? { ...g, animation: anim[g.key] } : g))
@@ -69,6 +76,8 @@ export function publicConfig() {
       minLiveBalance: c.economy.minLiveBalance,
       maxGiftQuantity: c.economy.maxGiftQuantity,
       welcomeBonusCoins: c.economy.welcomeBonusCoins,
+      tdsPct: c.economy.tdsPct ?? 0,
+      transferFeePct: c.economy.transferFeePct ?? c.economy.withdrawFee ?? 0,
       withdrawFee: c.economy.withdrawFee,
       payoutTime: c.economy.payoutTime,
       commission: c.economy.commission, // hosts see their share in the app

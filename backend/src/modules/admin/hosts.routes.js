@@ -14,7 +14,8 @@ import { registerHost } from '../hosts/hosts.service.js'
 import { getConfig } from '../config/config.service.js'
 import { Report } from '../reports/reports.models.js'
 import { controlsOf } from './hostControl.routes.js'
-import { applyStatus, balancesFor, oid, optModel, round2, rx, sorting, statusBody, statusText, withId, whoMap } from './admin.util.js'
+import { notify } from '../notifications/notifications.js'
+import { accountChanged, applyStatus, balancesFor, oid, optModel, round2, rx, sorting, statusBody, statusText, withId, whoMap } from './admin.util.js'
 
 export const hostsAdmin = Router()
 hostsAdmin.use(requireAdmin(Admin))
@@ -80,14 +81,20 @@ function hostRow(u, bal) {
     statusReason: u.statusReason || '',
     online: !!h.online,
     busy: !!h.busy,
-    // What users can call her for right now (her own switches and REBU locks).
-    callTypes: { video: !!h.online && h.available?.video !== false && !h.adminOff?.video, voice: !!h.online && h.available?.voice !== false && !h.adminOff?.voice },
+    // What users can call her for right now (her own switches, Do Not Disturb, busy mode and REBU locks).
+    callTypes: { video: !!h.online && !h.dnd && !h.busyMode && h.available?.video !== false && !h.adminOff?.video, voice: !!h.online && !h.dnd && !h.busyMode && h.available?.voice !== false && !h.adminOff?.voice },
     rating: h.rating,
     ratingCount: h.ratingCount,
     agencyId: h.agencyId ? String(h.agencyId) : null,
     joined: h.approvedAt || u.createdAt,
     callMinutes: h.callMinutes || 0,
     verified: u.verified,
+    // Her own availability settings (Host Dashboard → Availability).
+    dnd: !!h.dnd,
+    busyMode: !!h.busyMode,
+    liveOn: h.liveOn !== false,
+    schedule: h.schedule?.enabled ? { days: h.schedule.days, start: h.schedule.start, end: h.schedule.end } : null,
+    cover: h.cover || null,
     lifetime: bal?.lifetime ?? null,
     available: bal?.available ?? null,
     balance: bal || null,
@@ -154,7 +161,7 @@ hostsAdmin.post(
     let n = 0
     for (const id of body.ids) {
       const ok = await User.exists({ _id: id, 'host.approved': true })
-      if (ok && (await applyStatus(id, body, { asHost: true }))) {
+      if (ok && (await applyStatus(id, body))) {
         n += 1
         await audit(req, `${statusText(body)} (host, bulk)`, id)
       }
@@ -318,7 +325,10 @@ hostsAdmin.patch(
     }
 
     const updated = await User.findByIdAndUpdate(u._id, { $set: set }, { returnDocument: 'after' }).lean()
-    if (what.length) await audit(req, what.join('; '), u._id)
+    if (what.length) {
+      await audit(req, what.join('; '), u._id)
+      accountChanged(u._id)
+    }
     res.json({ host: hostRow(updated) })
   }),
 )
@@ -329,7 +339,7 @@ hostsAdmin.post(
     const body = parse(statusBody, req.body)
     if (body.status !== 'active' && !body.reason) throw badRequest('Give a reason.')
     await loadHost(req.params.id)
-    const set = await applyStatus(req.params.id, body, { asHost: true })
+    const set = await applyStatus(req.params.id, body)
     await audit(req, `${statusText(body)} (host)`, req.params.id)
     res.json({ ok: true, status: body.status, suspendedUntil: set.suspendedUntil })
   }),
@@ -367,6 +377,13 @@ hostsAdmin.post(
     const earning = await adjustEarnings(req.params.id, amt, `Admin adjustment: ${reason}`)
     const balance = await hostBalance(req.params.id)
     await audit(req, `${amt > 0 ? 'Credited' : 'Debited'} ₹${Math.abs(amt)} earnings — ${reason}`, req.params.id, { amount: amt })
+    notify(req.params.id, {
+      kind: 'payout',
+      title: amt > 0 ? `₹${amt} added to your earnings` : `₹${-amt} deducted from your earnings`,
+      body: reason,
+      deeplink: 'rebu://host/earnings',
+    })
+    accountChanged(req.params.id)
     res.json({ earning: withId(earning.toObject()), balance })
   }),
 )

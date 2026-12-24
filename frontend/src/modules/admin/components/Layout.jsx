@@ -163,6 +163,11 @@ export default function Layout() {
       <div className={`a-scrim ${navOpen ? 'open' : ''}`} onClick={() => setNavOpen(false)} />
 
       <div className="a-main">
+        {import.meta.env.MODE === 'live' ? (
+          <div style={{ padding: '6px 16px', background: 'var(--danger)', color: '#fff', fontWeight: 700, textAlign: 'center' }}>
+            Live server: changes here affect real users and hosts
+          </div>
+        ) : null}
         <header className="a-topbar">
           <Button className="a-menu-btn" variant="ghost" iconOnly icon={Menu} onClick={() => setNavOpen(true)} aria-label="Open menu" />
           {canAccess(me, 'users', 'hosts', 'calls') ? <GlobalSearch /> : <span style={{ flex: 1 }} />}

@@ -3,6 +3,7 @@ import { audit } from '../audit/audit.model.js'
 import { getConfig } from '../config/config.service.js'
 import { toUser } from '../../core/realtime.js'
 import { Report } from './reports.models.js'
+import { accountChanged, stopActivity } from '../admin/admin.util.js'
 
 const HIGH = /nud|sexual|porn|underage|minor|child|hate/i
 const MEDIUM = /contact|payment|paytm|upi|whatsapp|outside app|harass|abus|threat|bully/i
@@ -33,6 +34,8 @@ export async function maybeAutoSuspend(targetType, targetId) {
   const r = await User.updateOne({ _id: targetId, status: 'active' }, { $set: set })
   if (!r.modifiedCount) return false
   await audit({}, `${reason} (${targetType})`, targetId, { auto: true, openReports: open })
+  await stopActivity(targetId, reason)
   toUser(targetId, 'account:status', { status: 'suspended', reason })
+  accountChanged(targetId)
   return true
 }

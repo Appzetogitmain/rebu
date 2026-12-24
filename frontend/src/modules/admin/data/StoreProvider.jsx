@@ -112,7 +112,7 @@ export default function StoreProvider({ children }) {
     }
     soon()
     const iv = setInterval(refreshCounts, 60000)
-    const offs = ['report:new', 'support:new', 'live:started', 'live:ended'].map(ev => onAdminEvent(ev, soon))
+    const offs = ['report:new', 'support:new', 'live:started', 'live:ended', 'application:new', 'profileEdit:new', 'withdrawal:new', 'dispute:new'].map(ev => onAdminEvent(ev, soon))
     return () => {
       clearTimeout(timer)
       clearInterval(iv)
