@@ -17,7 +17,7 @@ import {
   ShieldCheck,
 } from 'lucide-react-native';
 import { colors, fonts, radius, spacing } from '../../theme';
-import { launchCamera } from 'react-native-image-picker';
+import { takePhoto } from '../../utils/camera';
 import { del, get, post, uploadImage } from '../../api/client';
 import { toAppHost } from '../../api/hosts';
 import { useApp } from '../../context/AppContext';
@@ -311,7 +311,7 @@ export function VerificationScreen({ navigation }) {
 
   const takeSelfie = async () => {
     setError('');
-    const r = await launchCamera({
+    const r = await takePhoto({
       mediaType: 'photo',
       cameraType: 'front',
       quality: 0.7,
@@ -319,6 +319,10 @@ export function VerificationScreen({ navigation }) {
       maxHeight: 1080,
       saveToPhotos: false,
     });
+    if (r.errorCode) {
+      setError(r.errorMessage || 'Couldn’t open the camera. Please try again.');
+      return;
+    }
     const uri = r.assets?.[0]?.uri;
     if (!uri) return;
     setBusy(true);

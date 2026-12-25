@@ -36,6 +36,7 @@ const st = t => { document.getElementById('st').textContent = t; window.SIM_STAT
 const api = (m, p, b) => fetch('/api' + p, { method: m, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + TOKEN }, body: b && JSON.stringify(b) }).then(r => r.json());
 AgoraRTC.setLogLevel(3);
 let client = null, tracks = [];
+const CALLS = new Set(); // accepted calls; they share one room
 async function join(agora, video) {
   client = AgoraRTC.createClient({ mode: 'live', codec: 'vp8' });
   await client.setClientRole('host');
@@ -93,9 +94,10 @@ socket.on('call:incoming', async ({ call, caller }) => {
   const r = await api('POST', '/calls/' + call.id + '/accept');
   if (r.error) { log('accept failed', r.error.message); st('online, waiting for calls'); return }
   log('accepted; agora mock =', r.agora.mock);
-  await join(r.agora, call.type === 'video');
+  CALLS.add(call.id);
+  if (CALLS.size === 1) await join(r.agora, call.type === 'video');
 });
-socket.on('call:ended', p => { log('call ended', p.reason, 'earned', p.earned); leave() });
+socket.on('call:ended', p => { log('call ended', p.reason, 'earned', p.earned); CALLS.delete(p.callId); if (!CALLS.size) leave() });
 socket.on('gift:received', p => log('gift received', p.gift.emoji, p.gift.name, 'from', p.from.name));
 const ME = ${JSON.stringify(String(host._id))};
 const REPLIES = ['Hey! 😊 So nice to hear from you', 'Haha that’s sweet 🙈', 'Want to video call? I’m online now 📹', 'Tell me more!'];
@@ -170,15 +172,16 @@ const socket = io({ transports: ['websocket'], auth: { token: TOKEN, kind: 'user
 socket.on('connect', async () => {
   if (CALL) return;
   log('socket connected');
-  const r = await api('POST', '/calls', { hostId: ${JSON.stringify(String(to._id))}, type: ${JSON.stringify(type)} });
+  const r = await api('POST', '/calls', { hostId: ${JSON.stringify(String(to._id))}, type: ${JSON.stringify(type)}, group: true });
   if (r.error) { st('call failed: ' + r.error.message); return }
   CALL = r.call;
   st('ringing ' + CALL.id);
   window.AGORA = r.agora;
 });
-socket.on('call:accepted', async () => {
+socket.on('call:members', p => log('others in the call:', p.members.map(m => m.user.name).join(', ') || 'none'));
+socket.on('call:accepted', async p => {
   st('connected');
-  await join(window.AGORA, ${JSON.stringify(type === 'video')});
+  await join(p.agora || window.AGORA, ${JSON.stringify(type === 'video')});
   setTimeout(async () => {
     const e = await api('POST', '/calls/' + CALL.id + '/end');
     log('hung up', e.error ? e.error.message : 'ok');

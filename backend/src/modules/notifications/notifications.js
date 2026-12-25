@@ -1,10 +1,10 @@
 // The in-app inbox (bell screen) plus phone push. notify() is the one call
 // other modules make: it stores the item, tells an open app over the socket,
-// and pushes to the phone when the user isn't connected.
+// and pushes to the phone (which stays quiet if REBU shows it already).
 import { Router } from 'express'
 import mongoose from 'mongoose'
 import { ah, paged, paging } from '../../core/http.js'
-import { isOnline, toUser } from '../../core/realtime.js'
+import { toUser } from '../../core/realtime.js'
 import { sendPush } from '../../core/push.js'
 import { onShutdown, onStartup } from '../../hooks.js'
 import { User } from '../users/user.model.js'
@@ -53,13 +53,16 @@ async function dropToken(userId, token) {
 /**
  * Tell a user about something.
  *   inbox: false   → push/socket only (e.g. a ringing call)
- *   push: 'offline' (default) | 'always' | false
- *   urgent: incoming-call style push
+ *   push: 'always' (default) | false. Not only when the socket is closed: in the
+ *   background it stays connected for a while and the user would hear nothing.
+ *   tag: replaces the previous push with the same tag
+ *   urgent: incoming-call style push; the Android app rings by itself (see sendPush dataOnly)
+ *   ttlSecs: give up on the push after this long
  */
 // Notification kind → the setting that controls its push (in-app inbox keeps everything).
 const PREF_OF = { call: 'calls', live: 'live', gift: 'gifts', chat: 'messages', payout: 'wallet', upi: 'wallet', reward: 'bonus', agency: 'agency', promo: 'announcements', broadcast: 'announcements' }
 
-export async function notify(userId, { kind = 'system', title, body = '', image, deeplink, data, inbox = true, push = 'offline', urgent = false }) {
+export async function notify(userId, { kind = 'system', title, body = '', image, deeplink, data, inbox = true, push = 'always', urgent = false, tag, ttlSecs }) {
   try {
     let item = null
     if (inbox) {
@@ -67,15 +70,15 @@ export async function notify(userId, { kind = 'system', title, body = '', image,
       item = out(doc)
       toUser(userId, 'notification:new', { notification: item })
     }
-    if (push === 'always' || (push === 'offline' && !isOnline(userId))) {
-      const u = await User.findById(userId, { 'device.pushToken': 1, notifPrefs: 1, 'host.dnd': 1 }).lean()
+    if (push) {
+      const u = await User.findById(userId, { device: 1, notifPrefs: 1, 'host.dnd': 1 }).lean()
       // Host Dashboard → Notification settings: she chose which alerts reach her phone.
       const pref = PREF_OF[kind]
       if (pref && u?.notifPrefs?.[pref] === false) return item
       if (kind === 'call' && u?.host?.dnd) return item
       const token = u?.device?.pushToken
       if (token) {
-        const r = await sendPush(token, { title, body, urgent, data: { kind, deeplink: deeplink || '', ...(data || {}) } })
+        const r = await sendPush(token, { title, body, urgent, tag, promo: kind === 'promo', ttlSecs, dataOnly: urgent && u.device.platform !== 'ios', data: { kind, deeplink: deeplink || '', ...(data || {}) } })
         if (r === 'invalid_token') await dropToken(userId, token)
       }
     }
@@ -125,15 +128,21 @@ export async function deliverBroadcast(b) {
     delivered += batch.length
     for (const u of batch) {
       toUser(u._id, 'notification:new', { notification: { kind: 'promo', title: b.title, body: b.body, deeplink: b.deeplink || null, read: false, at: new Date() } })
-      const token = u.device?.pushToken
-      if (!token) continue
-      const r = await sendPush(token, { title: b.title, body: b.body, data: { kind: 'promo', deeplink: b.deeplink || '' } })
-      if (r === 'sent') pushed++
-      if (r === 'invalid_token') await dropToken(u._id, token)
+    }
+    const phones = batch.filter(u => u.device?.pushToken && u.notifPrefs?.announcements !== false)
+    for (let i = 0; i < phones.length; i += 25) {
+      await Promise.all(
+        phones.slice(i, i + 25).map(async u => {
+          const token = u.device.pushToken
+          const r = await sendPush(token, { title: b.title, body: b.body, promo: true, data: { kind: 'promo', deeplink: b.deeplink || '' } })
+          if (r === 'sent') pushed++
+          if (r === 'invalid_token') await dropToken(u._id, token)
+        }),
+      )
     }
     batch = []
   }
-  for await (const u of User.find(q, { _id: 1, 'device.pushToken': 1 }).lean().cursor()) {
+  for await (const u of User.find(q, { _id: 1, 'device.pushToken': 1, 'notifPrefs.announcements': 1 }).lean().cursor()) {
     batch.push(u)
     if (batch.length >= 500) await flush()
   }

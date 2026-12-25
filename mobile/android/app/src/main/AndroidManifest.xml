@@ -5,10 +5,18 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Incoming calls: ring in other apps and on the lock screen. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
-    <!-- Agora's screen-sharing add-on declares these, but REBU never shares the
-         screen. Strip them so Play doesn't ask for a media projection declaration. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
+    <!-- A call carries on while REBU is in the background (OngoingCallService).
+         Play Console: declare the microphone foreground service. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Agora's screen-sharing add-on declares this, but REBU never shares the
+         screen. Strip it so Play doesn't ask for a media projection declaration. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
 
     <application
@@ -32,6 +40,22 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
       </activity>
+      <receiver android:name=".CallDeclineReceiver" android:exported="false" />
+      <service
+        android:name=".OngoingCallService"
+        android:foregroundServiceType="microphone"
+        android:exported="false" />
+      <service android:name=".CallPushService" android:exported="false">
+        <intent-filter>
+            <action android:name="com.google.firebase.MESSAGING_EVENT" />
+        </intent-filter>
+      </service>
+      <meta-data
+        android:name="com.google.firebase.messaging.default_notification_channel_id"
+        android:value="activity_v1" />
+      <meta-data
+        android:name="com.google.firebase.messaging.default_notification_icon"
+        android:resource="@drawable/ic_stat_bell" />
       <activity
         android:name="io.agora.rtc2.extensions.MediaProjectionMgr$LocalScreenCaptureAssistantActivity"
         tools:node="remove" />

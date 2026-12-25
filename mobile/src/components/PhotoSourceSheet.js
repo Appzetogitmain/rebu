@@ -1,7 +1,8 @@
 import React from 'react';
 import { Alert } from 'react-native';
-import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
+import { launchImageLibrary } from 'react-native-image-picker';
 import { Camera, Images } from 'lucide-react-native';
+import { takePhoto } from '../utils/camera';
 import Sheet from './Sheet';
 import ListRow from './ListRow';
 
@@ -34,7 +35,7 @@ export default function PhotoSourceSheet({ visible, onClose, onPicked }) {
         icon={Camera}
         title="Take a photo"
         subtitle="Use your camera"
-        onPress={() => pick(launchCamera)}
+        onPress={() => pick(takePhoto)}
       />
       <ListRow
         icon={Images}

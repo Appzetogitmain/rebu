@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process'
 import mongoose from 'mongoose'
 
-const BASE_URI = 'mongodb://127.0.0.1:27027/'
+const BASE_URI = process.env.TEST_MONGO_BASE || 'mongodb://127.0.0.1:27027/'
 const uri = db => `${BASE_URI}${db}?replicaSet=rs0`
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
@@ -26,7 +26,7 @@ async function fresh(db) {
 
 async function withServer(db, port, extraEnv, fn) {
   await fresh(db)
-  const srv = spawn('node', ['src/server.js'], { env: { ...process.env, MONGO_URI: uri(db), PORT: String(port), ...extraEnv }, stdio: 'ignore' })
+  const srv = spawn('node', ['src/server.js'], { env: { ...process.env, MONGO_URI: uri(db), PORT: String(port), FCM_SERVICE_ACCOUNT: '', ...extraEnv }, stdio: 'ignore' })
   for (let i = 0; i < 40; i++) {
     const ok = await fetch(`http://127.0.0.1:${port}/health`).then(r => r.ok).catch(() => false)
     if (ok) break

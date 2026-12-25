@@ -5,6 +5,7 @@ import { ah, parse } from '../../core/http.js'
 import { badRequest } from '../../core/errors.js'
 import { audit } from '../audit/audit.model.js'
 import { Admin } from '../admins/admin.model.js'
+import { adminPushRoutes } from './adminPush.js'
 import { badgesAdmin, dashboardAdmin } from './dashboard.routes.js'
 import { usersAdmin } from './users.routes.js'
 import { hostsAdmin } from './hosts.routes.js'
@@ -46,6 +47,7 @@ adminRoutes.post(
   }),
 )
 
+adminRoutes.use('/me/push', adminPushRoutes)
 adminRoutes.use('/dashboard', dashboardAdmin)
 adminRoutes.use('/badges', badgesAdmin)
 adminRoutes.use('/users', usersAdmin)

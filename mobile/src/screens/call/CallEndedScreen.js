@@ -38,6 +38,8 @@ export default function CallEndedScreen({ navigation, route }) {
     incoming,
     random,
     blocked: blockedOnCall,
+    note, // the server's reason, when it gave one
+    people, // host side: everyone who was in a group call
   } = route.params;
   const insets = useSafeAreaInsets();
   const { following, toggleFollow } = useApp();
@@ -76,7 +78,9 @@ export default function CallEndedScreen({ navigation, route }) {
       <View style={styles.center}>
         <Avatar uri={photo} size={120} ring />
         <Txt style={styles.ended}>{info.label}</Txt>
-        <Txt style={styles.name}>{user.name}</Txt>
+        <Txt style={styles.name}>
+          {people?.length > 1 ? people.join(', ') : user.name}
+        </Txt>
         <View style={styles.stats}>
           <View style={styles.stat}>
             <Clock size={15} color="rgba(255,255,255,0.8)" />
@@ -96,7 +100,9 @@ export default function CallEndedScreen({ navigation, route }) {
             </View>
           )}
         </View>
-        {info.note ? <Txt style={styles.note}>{info.note}</Txt> : null}
+        {note || info.note ? (
+          <Txt style={styles.note}>{note || info.note}</Txt>
+        ) : null}
         {blocked ? (
           <Txt style={styles.note}>
             {user.name} is blocked and can’t contact you anymore.

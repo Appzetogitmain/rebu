@@ -31,3 +31,7 @@ Demo sign-ins (test build only — remove before launch):
 ## Deploy (Vercel)
 
 Import the repo in Vercel and set **Root Directory = `frontend`**. `vercel.json` sets the Vite build and rewrites every route to `index.html`, so deep links and refreshes (e.g. `/admin/users/U10001`) don't 404.
+
+## Browser notifications
+
+Admins turn them on from the menu under their name (HTTPS or localhost only). `public/admin-push-sw.js` shows them; `backend/src/modules/admin/adminPush.js` sends them. The `VITE_FIREBASE_*` values in `.env` are public; the service account never goes in this folder.

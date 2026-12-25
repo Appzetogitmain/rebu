@@ -186,7 +186,9 @@ export default function HostProfileScreen({ navigation, route }) {
                 variant="tiny"
                 color={host.online ? colors.success : colors.textMuted}
               >
-                {host.online
+                {host.online && host.onCall
+                  ? 'On a call · join'
+                  : host.online
                   ? 'Online now'
                   : host.busy
                   ? 'In a call'

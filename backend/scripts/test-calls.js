@@ -8,6 +8,8 @@
 //      wires callSocketHooks to exercise the disconnect test).
 // NOTE: resets coins/flags of the seed users in the TEST database. Run `npm run seed` on it first.
 import { spawn } from 'node:child_process'
+import crypto from 'node:crypto'
+import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { io as ioc } from 'socket.io-client'
@@ -43,6 +45,34 @@ const section = t => console.log(`\n▸ ${t}`)
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const round2 = n => Math.round(n * 100) / 100
 
+// A local stand-in for Google: keeps every push the server sends.
+const pushes = []
+const google = http.createServer((req, res) => {
+  let raw = ''
+  req.on('data', d => (raw += d))
+  req.on('end', () => {
+    res.setHeader('content-type', 'application/json')
+    if (req.url === '/token') return res.end(JSON.stringify({ access_token: 't', expires_in: 3600 }))
+    pushes.push({ ...JSON.parse(raw).message, bytes: raw.length })
+    res.end('{}')
+  })
+})
+await new Promise(r => google.listen(0, '127.0.0.1', r))
+const GOOGLE = `http://127.0.0.1:${google.address().port}`
+const FCM_ACCOUNT = JSON.stringify({
+  project_id: 'test',
+  client_email: 'test@test',
+  token_uri: `${GOOGLE}/token`,
+  private_key: crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }),
+})
+async function pushFor(pred, ms = 5000) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) {
+    const p = pushes.find(pred)
+    if (p) return p
+  }
+  return null
+}
+
 let server = null
 async function startServer() {
   server = spawn(process.execPath, ['--env-file-if-exists=.env', ENTRY], {
@@ -55,6 +85,8 @@ async function startServer() {
       CALL_BILLING_MS: String(BILL_MS),
       CALL_RING_SECS: String(RING_SECS),
       CALL_DISCONNECT_GRACE_MS: String(GRACE_MS),
+      FCM_API_URL: GOOGLE,
+      FCM_SERVICE_ACCOUNT: FCM_ACCOUNT,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -262,6 +294,49 @@ try {
   ok((await coinsOf(demo)) === 1450, 'unanswered calls cost nothing')
 
   // ---------- 4. random ----------
+  section('Ringing a phone where REBU is in the background')
+  {
+    const dev = (t, body) => api(t, 'PUT', '/me/device', { platform: 'android', ...body })
+    ok((await dev(T.h3, { pushToken: 'phone-1' })).ok === true, 'a phone registers its push token')
+    await dev(T.h1, { pushToken: 'phone-1', appVersion: '9.9.9' })
+    const [a, b] = await Promise.all([User.findById(h1._id), User.findById(h3._id)])
+    ok(a.device.pushToken === 'phone-1' && !b.device.pushToken, 'the phone belongs to whoever signed in last')
+    await dev(T.h1, { appVersion: '9.9.8' })
+    ok((await User.findById(h1._id)).device.pushToken === 'phone-1', 'an update without a token keeps it')
+
+    await User.updateOne({ _id: demo._id }, { $set: { photos: Array(9).fill(`https://x.test/${'p'.repeat(600)}`) } })
+    const r = await api(T.user, 'POST', '/calls', { hostId: String(h1._id), type: 'voice' })
+    const p = await pushFor(m => m.data.callId === r.call.id && m.data.kind === 'call')
+    ok(p?.token === 'phone-1' && p.data.callerName, 'the call is pushed even while the socket looks connected', p)
+    ok(p && !p.notification && p.android.priority === 'HIGH' && p.android.ttl === `${RING_SECS}s`, 'as a high-priority data push, so the app itself rings', p)
+    ok(p && p.bytes < 4000, 'small enough for FCM, whatever the caller’s profile', p?.bytes)
+    const ringing = await api(T.h1, 'GET', '/calls?role=host&status=ringing')
+    ok(ringing.items?.[0]?.id === r.call.id && ringing.items[0].other?.id === String(demo._id), 'an app that opens now finds the ringing call', ringing)
+    await api(T.user, 'POST', `/calls/${r.call.id}/cancel`)
+    ok(await pushFor(m => m.data.callId === r.call.id && m.data.kind === 'call_end'), 'caller hangs up: the phone is told to stop ringing')
+
+    const m = await api(T.user, 'POST', '/calls', { hostId: String(h1._id), type: 'voice' })
+    const missed = await pushFor(x => x.notification?.title === 'Missed voice call', RING_SECS * 1000 + 4000)
+    ok(!!missed, 'an unanswered call leaves a missed-call notification')
+    ok(await pushFor(x => x.data.callId === m.call.id && x.data.kind === 'call_end'), 'and stops ringing')
+
+    await User.updateOne({ _id: h1._id }, { $set: { 'notifPrefs.calls': false } })
+    const q = await api(T.user, 'POST', '/calls', { hostId: String(h1._id), type: 'voice' })
+    const qi = await s1.waitFor('call:incoming', d => d.call.id === q.call.id)
+    await sleep(500)
+    ok(qi.alert === false && !pushes.some(x => x.data.callId === q.call.id && x.data.kind === 'call'), 'call notifications switched off: no push, and the app is told')
+    await api(T.user, 'POST', `/calls/${q.call.id}/cancel`)
+    await User.updateOne({ _id: h1._id }, { $set: { 'notifPrefs.calls': true } })
+
+    await dev(T.h1, { pushToken: '' })
+    const n = pushes.length
+    const o = await api(T.user, 'POST', '/calls', { hostId: String(h1._id), type: 'voice' })
+    await sleep(500)
+    await api(T.user, 'POST', `/calls/${o.call.id}/cancel`)
+    ok(pushes.length === n, 'signed out: the phone stays quiet')
+    await User.updateOne({ _id: demo._id }, { $set: { photos: demo.photos } })
+  }
+
   section('Random call')
   const rnd = await api(T.user, 'POST', '/calls/random', { type: 'voice' })
   ok(rnd.status === 201 && rnd.call.random === true && [h1, h3, h5].some(h => String(h._id) === rnd.host.id), 'random picks an online host', rnd)
@@ -365,6 +440,42 @@ try {
   const other = await api(T.h3, 'PATCH', `/chats/${conv.id}`, { pinned: true })
   ok(other.status === 404, 'cannot touch someone else’s conversation')
 
+  section('Admin panel notifications in the browser')
+  {
+    const lg = await api(null, 'POST', '/auth/admin/login', { email: 'admin@rebu.app', password: 'admin123' })
+    const browser = 'browser-token-1234567890'
+    ok((await api(lg.token, 'PUT', '/admin/me/push', { token: browser })).ok === true, 'an admin turns them on')
+    ok((await api(T.user, 'PUT', '/admin/me/push', { token: browser })).status === 401, 'app users can’t')
+    const me = await api(lg.token, 'GET', '/admin/me')
+    ok(me.admin && !JSON.stringify(me).includes(browser), 'the browser’s address stays on the server')
+    await api(T.user, 'POST', '/reports/support', { subject: 'Need help', category: 'Other', message: 'Hello' })
+    const w = await pushFor(x => x.token === browser)
+    ok(w?.data.url === '/admin/support' && w.data.title && !w.notification, 'a new ticket reaches the browser, with its page', w)
+    await api(lg.token, 'DELETE', '/admin/me/push', { token: browser })
+    const n = pushes.filter(x => x.token === browser).length
+    await api(T.user, 'POST', '/reports/support', { subject: 'Need help again', category: 'Other', message: 'Hello' })
+    await sleep(500)
+    ok(pushes.filter(x => x.token === browser).length === n, 'turned off: nothing more')
+  }
+
+  section('Messages to a phone')
+  {
+    const dev = body => api(T.h1, 'PUT', '/me/device', { platform: 'android', ...body })
+    await dev({ pushToken: 'phone-1' })
+    // Messages reach a phone whose socket still looks connected.
+    const text = 'Hello from the background'
+    const sent = await api(T.user, 'POST', `/chats/${h1._id}/messages`, { text })
+    const c = await pushFor(x => x.notification?.body === text)
+    ok(sent.status === 201 && c?.data.deeplink === `rebu://chat/${demo._id}` && c.data.peerId === String(demo._id), 'a chat message is pushed too, with a link to the chat', c)
+    ok(c?.android.priority === 'HIGH' && c.android.notification.channel_id === 'activity_v1' && c.android.notification.tag === `chat-${demo._id}`, 'at once, one line per person in the tray', c)
+    await User.updateOne({ _id: h1._id }, { $set: { 'notifPrefs.messages': false } })
+    const quiet = await api(T.user, 'POST', `/chats/${h1._id}/messages`, { text: `${text} b` })
+    await sleep(500)
+    ok(quiet.status === 201 && !pushes.some(x => x.notification?.body === `${text} b`), 'message notifications switched off: no push')
+    await User.updateOne({ _id: h1._id }, { $set: { 'notifPrefs.messages': true } })
+    await dev({ pushToken: '' })
+  }
+
   // ---------- 7. gifts ----------
   section('Gifts')
   const gl = await api(T.user, 'GET', '/gifts')
@@ -445,29 +556,70 @@ try {
   await setCoins(demo, 1450)
   await User.updateOne({ _id: h3._id }, { $set: { coins: 1000 } })
   const s5b = await connect(T.h5)
-  const ca = await api(T.user, 'POST', '/calls', { hostId: String(h5._id), type: 'video' })
+  const ca = await api(T.user, 'POST', '/calls', { hostId: String(h5._id), type: 'video', group: true })
   await api(T.h5, 'POST', `/calls/${ca.call.id}/accept`)
-  const cb = await api(T.h3, 'POST', '/calls', { hostId: String(h5._id), type: 'video' })
+  const oldApp = await api(T.h3, 'POST', '/calls', { hostId: String(h5._id), type: 'video' })
+  ok(oldApp.status === 409 && oldApp.error?.code === 'host_busy', 'an older app can’t join a group room', oldApp)
+  const prof = await api(T.h3, 'GET', `/hosts/${h5._id}`)
+  ok((prof.host?.host || prof.user?.host)?.onCall === 'video', 'profile says she is on a video call that can be joined', prof)
+  await User.updateOne({ _id: demo._id }, { $addToSet: { blocked: h3._id } })
+  const blkJoin = await api(T.h3, 'POST', '/calls', { hostId: String(h5._id), type: 'video', group: true })
+  ok(blkJoin.status === 409, 'someone blocked by a caller in the room can’t join it', blkJoin)
+  await User.updateOne({ _id: demo._id }, { $pull: { blocked: h3._id } })
+  const cb = await api(T.h3, 'POST', '/calls', { hostId: String(h5._id), type: 'video', group: true })
   ok(cb.status === 201 && cb.call.channel === ca.call.channel, 'second caller joins the host’s call channel', cb)
   const incB = await s5b.waitFor('call:incoming', d => d.call.id === cb.call?.id)
   ok(incB.joining === true, 'host is told the caller is joining a call in progress')
+  ok(cb.agora === null && cb.call.joined === true, 'joining caller gets no media token while ringing')
+  const early = await api(T.h3, 'POST', `/calls/${cb.call.id}/token`)
+  ok(early.status === 409, 'and can’t ask for one before the host accepts', early)
   const full = (await User.findById(h5._id)).host
   ok(full.calls === 2 && full.busy === true, 'host now full (2/2)', full)
-  const third = await api(T.h1, 'POST', '/calls', { hostId: String(h5._id), type: 'video' })
+  const third = await api(T.h1, 'POST', '/calls', { hostId: String(h5._id), type: 'video', group: true })
   ok(third.status === 409 && third.error?.code === 'host_busy', 'a third caller → 409 host_busy', third)
   const accB = await api(T.h5, 'POST', `/calls/${cb.call.id}/accept`)
   ok(accB.status === 200 && accB.agora?.channel === ca.call.channel, 'host accepts the second call in the same channel')
+  const accEvt = await s3.waitFor('call:accepted', d => d.call.id === cb.call.id)
+  ok(accEvt.agora?.channel === ca.call.channel, 'joining caller gets the room token on accept', accEvt)
+  const memU = await su.waitFor('call:members', d => d.callId === ca.call.id && d.members.length === 1)
+  const memB = await s3.waitFor('call:members', d => d.callId === cb.call.id && d.members.length === 1)
+  ok(memU.members[0].user.id === String(h3._id) && memU.members[0].uid === cb.call.callerUid && memB.members[0].user.id === String(demo._id), 'both callers are told who else is in the room')
+  ok(!JSON.stringify(memU).includes('9000000003'), 'no phone numbers in the member list')
+  const s3again = await connect(T.h3)
+  ok((await s3again.waitFor('call:members', d => d.callId === cb.call.id)).members.length === 1, 'member list is sent again after a reconnect')
+  s3again.close()
   const s3tick = await s3.waitFor('call:tick', d => d.callId === cb.call.id && d.minute === 1)
   ok(s3tick.charged === 80, 'second caller billed separately at the host’s rate', s3tick)
   await api(T.h3, 'POST', `/calls/${cb.call.id}/end`)
   const afterB = (await User.findById(h5._id)).host
   ok(afterB.calls === 1 && afterB.busy === false, 'second caller leaves → first call continues, slot freed', afterB)
   ok((await Call.findById(ca.call.id)).status === 'connected', 'first call still connected')
-  const voice = await api(T.h3, 'POST', '/calls', { hostId: String(h5._id), type: 'voice' })
+  await su.waitFor('call:members', d => d.callId === ca.call.id && d.members.length === 0)
+  ok(true, 'first caller is told the other one left')
+  const paid = await CoinTxn.find({ 'ref.id': { $in: [new mongoose.Types.ObjectId(ca.call.id), new mongoose.Types.ObjectId(cb.call.id)] }, type: 'call' })
+  ok([demo._id, h3._id].every(id => paid.some(t => String(t.user) === String(id))) && paid.every(t => t.coins === -80), 'each caller pays the full price per minute', paid.map(t => t.coins))
+  const voice = await api(T.h3, 'POST', '/calls', { hostId: String(h5._id), type: 'voice', group: true })
   ok(voice.status === 409, 'a voice call can’t join a video call', voice)
   await api(T.user, 'POST', `/calls/${ca.call.id}/end`)
   const freed = (await User.findById(h5._id)).host
   ok(freed.calls === 0 && freed.busy === false, 'all slots free after both calls', freed)
+
+  // Two users calling a free host at the same moment share one room.
+  await setCoins(demo, 1450)
+  await User.updateOne({ _id: h3._id }, { $set: { coins: 1000 } })
+  const both = group => Promise.all([T.user, T.h3].map(t => api(t, 'POST', '/calls', { hostId: String(h5._id), type: 'voice', group })))
+  const [ra, rb] = await both(true)
+  ok(ra.status === 201 && rb.status === 201 && ra.call.channel === rb.call.channel && ra.call.joined !== rb.call.joined, 'simultaneous callers share one room', [ra, rb])
+  const [r1st, r2nd, t1st, t2nd] = ra.call.joined ? [rb, ra, T.h3, T.user] : [ra, rb, T.user, T.h3]
+  // First hangs up while the second still rings: the second can still be answered.
+  await api(t1st, 'POST', `/calls/${r1st.call.id}/cancel`)
+  const accLate = await api(T.h5, 'POST', `/calls/${r2nd.call.id}/accept`)
+  ok(accLate.status === 200 && accLate.agora.channel === r2nd.call.channel, 'second caller can be answered after the first gave up', accLate)
+  await api(t2nd, 'POST', `/calls/${r2nd.call.id}/end`)
+  const olds = await both(undefined)
+  ok(olds.filter(r => r.status === 201).length === 1, 'older apps: only one of two simultaneous callers gets through', olds.map(r => r.status))
+  for (const [i, r] of olds.entries()) if (r.call) await api([T.user, T.h3][i], 'POST', `/calls/${r.call.id}/cancel`)
+  ok((await User.findById(h5._id)).host.calls === 0, 'slots free again')
   s5b.close()
 
   // ---------- 8. socket disconnect grace ----------
@@ -526,6 +678,7 @@ try {
 } finally {
   for (const s of [su, s1, s3]) s?.close?.()
   await stopServer()
+  google.close()
   await mongoose.disconnect()
 }
 

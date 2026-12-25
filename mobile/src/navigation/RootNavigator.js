@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   NavigationContainer,
   DefaultTheme,
+  StackActions,
   createNavigationContainerRef,
 } from '@react-navigation/native';
 import {
@@ -13,6 +14,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs';
 import { colors } from '../theme';
 import { useApp } from '../context/AppContext';
+import { onCallAlert, takeOpenedLink } from '../utils/callAlerts';
+import { linkTarget } from './links';
 import TabBar from './TabBar';
 import { FrameContext } from './headerSlots';
 import { StackHeader } from '../components/Header';
@@ -225,15 +228,37 @@ export default function RootNavigator() {
     config,
     incomingCall,
     setIncomingCall,
+    isHost,
   } = useApp();
   const gate = appGate(config, APP_VERSION, Platform.OS);
 
+  // Opened from a call notification, the call can be here before the screens are.
+  const [navReady, setNavReady] = useState(false);
+
   // Ring the host wherever she is in the app.
   useEffect(() => {
-    if (!incomingCall || !authed || !navigationRef.isReady()) return;
+    if (!incomingCall || !authed || !navReady || !navigationRef.isReady())
+      return;
     navigationRef.navigate('IncomingCall', { caller: incomingCall });
     setIncomingCall(null);
-  }, [incomingCall, authed, setIncomingCall]);
+  }, [incomingCall, authed, navReady, setIncomingCall]);
+
+  // A tapped message or update opens its screen, or else the notifications list.
+  useEffect(() => {
+    if (!authed || !navReady) return;
+    const openTapped = async () => {
+      const link = await takeOpenedLink();
+      if (link === null || !navigationRef.isReady()) return;
+      const [name, params] = linkTarget(link, isHost) || ['Notifications'];
+      const now = navigationRef.getCurrentRoute();
+      const same =
+        now?.name === name &&
+        now.params?.chat?.userId === params?.chat?.userId;
+      if (!same) navigationRef.dispatch(StackActions.push(name, params));
+    };
+    openTapped();
+    return onCallAlert(type => type === 'link' && openTapped());
+  }, [authed, navReady, isHost]);
 
   // Wait for the saved session so the login screen doesn’t flash on launch.
   // On slow internet this can take several seconds, so never leave it blank.
@@ -249,7 +274,11 @@ export default function RootNavigator() {
   if (reconnecting && !authed) return <ReconnectScreen />;
 
   return (
-    <NavigationContainer ref={navigationRef} theme={theme}>
+    <NavigationContainer
+      ref={navigationRef}
+      theme={theme}
+      onReady={() => setNavReady(true)}
+    >
       <Stack.Navigator
         screenLayout={stackLayout}
         screenOptions={{

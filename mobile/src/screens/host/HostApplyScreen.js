@@ -9,7 +9,6 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { launchCamera } from 'react-native-image-picker';
 import { post, uploadImage } from '../../api/client';
 import {
   BadgeCheck,
@@ -25,6 +24,7 @@ import {
 } from 'lucide-react-native';
 import { colors, fonts, radius, spacing } from '../../theme';
 import { useApp } from '../../context/AppContext';
+import { takePhoto } from '../../utils/camera';
 import { womenOnly } from '../../utils/hosting';
 import { featureOn } from '../../utils/appSettings';
 import Screen from '../../components/Screen';
@@ -73,7 +73,7 @@ const ageFrom = (d, m, y) => {
 };
 
 const shoot = async front => {
-  const res = await launchCamera({
+  const res = await takePhoto({
     mediaType: 'photo',
     cameraType: front ? 'front' : 'back',
     quality: 0.8,

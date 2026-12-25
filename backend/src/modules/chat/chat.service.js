@@ -65,8 +65,8 @@ export function emitMessage(m, sender) {
   const payload = { conversationId: String(m.conversation), message: shapeMessage(m), from: sender.toPublic() }
   toUser(m.to, 'chat:message', payload)
   toUser(m.from, 'chat:message', payload)
-  // Phone push when the receiver's app isn't open (no inbox row: the chat list is the inbox).
-  notify(m.to, { kind: 'chat', title: payload.from.name || 'New message', body: preview(m), deeplink: `rebu://chat/${m.from}`, inbox: false, data: { peerId: String(m.from) } })
+  // Phone push; the app hides it while this chat is open (no inbox row: the chat list is the inbox).
+  notify(m.to, { kind: 'chat', title: payload.from.name || 'New message', body: preview(m), deeplink: `rebu://chat/${m.from}`, inbox: false, tag: `chat-${m.from}`, data: { peerId: String(m.from) } })
 }
 
 /** Loads the other party; 404s for missing/self/banned, 403s on blocks either way. */

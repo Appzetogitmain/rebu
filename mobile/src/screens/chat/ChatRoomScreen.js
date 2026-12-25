@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import LinearGradient from 'react-native-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -43,6 +44,7 @@ import IconButton from '../../components/IconButton';
 import GiftSheet from '../../components/GiftSheet';
 import Sheet from '../../components/Sheet';
 import ListRow from '../../components/ListRow';
+import { setOpenChat } from '../../utils/callAlerts';
 import { useSecureScreen } from '../../utils/secure';
 
 const EMOJIS = [
@@ -192,6 +194,7 @@ export default function ChatRoomScreen({ navigation, route }) {
       id: chat.userId,
     };
   const { user: me, isHost, setCoinsFromServer, config, greet } = useApp();
+  const name = chat.name || host.name;
   const chatOn = featureOn(config, 'chat');
   const messageCost = config?.economy?.messageCost ?? MESSAGE_COST;
   const [needCoins, setNeedCoins] = useState(false);
@@ -209,6 +212,14 @@ export default function ChatRoomScreen({ navigation, route }) {
     setTimeout(() => list.current?.scrollToEnd({ animated: true }), 50);
   const append = m =>
     setMessages(ms => (ms.some(x => x.id === m.id) ? ms : [...ms, m]));
+
+  // No banner for messages she is reading here.
+  useFocusEffect(
+    useCallback(() => {
+      setOpenChat(chat.userId);
+      return () => setOpenChat(null);
+    }, [chat.userId]),
+  );
 
   // History (opening the chat also marks it read on the server).
   useEffect(() => {
@@ -311,14 +322,14 @@ export default function ChatRoomScreen({ navigation, route }) {
           onPress={() => navigation.navigate('HostProfile', { host })}
         >
           <Avatar
-            uri={chat.photo}
+            uri={chat.photo || host.photo}
             size={42}
             ring
             online={chat.online}
             frame={chat.peer?.senderTier}
           />
           <View>
-            <Txt variant="h3">{chat.name}</Txt>
+            <Txt variant="h3">{name}</Txt>
             <Txt
               variant="tiny"
               color={chat.online ? colors.success : colors.textFaint}
@@ -372,7 +383,7 @@ export default function ChatRoomScreen({ navigation, route }) {
             </View>
           }
           renderItem={({ item }) => (
-            <Bubble m={item} photo={chat.photo} name={chat.name} />
+            <Bubble m={item} photo={chat.photo || host.photo} name={name} />
           )}
           onContentSizeChange={() =>
             list.current?.scrollToEnd({ animated: false })
@@ -480,7 +491,7 @@ export default function ChatRoomScreen({ navigation, route }) {
       <GiftSheet
         visible={gift}
         onClose={() => setGift(false)}
-        to={chat.name}
+        to={name}
         // The server stores the gift as a chat message; it arrives over the socket.
         toId={chat.userId}
         context={{ type: 'chat' }}
@@ -493,7 +504,7 @@ export default function ChatRoomScreen({ navigation, route }) {
       <Sheet visible={menu} onClose={() => setMenu(false)}>
         <ListRow
           icon={Flag}
-          title={`Report ${chat.name}`}
+          title={`Report ${name}`}
           onPress={() => {
             setMenu(false);
             navigation.navigate('Report', {
@@ -515,7 +526,7 @@ export default function ChatRoomScreen({ navigation, route }) {
         />
         <ListRow
           icon={Ban}
-          title={`Block ${chat.name}`}
+          title={`Block ${name}`}
           danger
           last
           onPress={() => {

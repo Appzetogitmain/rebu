@@ -53,7 +53,7 @@ src/
 - **Agora:** with `AGORA_APP_ID`/`AGORA_APP_CERTIFICATE` set, calls and lives return real RTC tokens; channels are `rebu_call_<id>` and `rebu_live_<id>`.
 - Keys live only in `.env` (git-ignored).
 - **SMS (OTP):** `OTP_PROVIDER=msg91` (`MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` — a DLT-approved template with an `##OTP##` variable) or `OTP_PROVIDER=twilio` (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`). `mock` (default) prints the code. An app-store reviewer number/code can be set in the admin panel (App settings → OTP); it never reaches the app's `/config`.
-- **Push:** `FCM_SERVICE_ACCOUNT` = path to (or the JSON of) a Firebase service account. Without it push is a quiet no-op; the in-app inbox still works. Incoming calls ring as high-priority pushes when the host's app isn't connected.
+- **Push:** `FCM_SERVICE_ACCOUNT` = path to (or the JSON of) a Firebase service account. Without it push is a quiet no-op; the in-app inbox still works. The app needs the same Firebase project: put its `google-services.json` (Android app `com.rebu.app`) in `mobile/android/app/` and rebuild. Incoming calls are always pushed to the host's phone, as data-only high-priority messages that the app turns into a ringing notification. Everything else goes to the app's `activity_v1` / `offers_v1` channels (sounds: `mobile/android/app/src/main/res/raw/`). Keep the service account outside the repo and never commit it.
 - **Uploads:** `STORAGE=cloudinary` + `CLOUDINARY_URL=cloudinary://key:secret@cloud` in production; the default writes to `uploads/` on local disk (dev only).
 
 ## Feature map

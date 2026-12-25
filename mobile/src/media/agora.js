@@ -39,7 +39,7 @@ export async function ensureAvPermissions(video = true) {
  */
 export function useAgoraChannel(
   agora,
-  { video = true, enabled = true, only = null } = {},
+  { video = true, enabled = true, only = null, onTokenExpiring } = {},
 ) {
   const [joined, setJoined] = useState(false);
   // The engine is running. A video view drawn before that stays black, which
@@ -48,10 +48,13 @@ export function useAgoraChannel(
   const [remoteUids, setRemoteUids] = useState([]);
   const [error, setError] = useState(null);
   const eng = useRef(null);
-  // `only`: play just this remote uid (a caller sharing the host's channel
-  // with other callers sees and hears only the host).
+  // `only`: play just these remote uids (a caller sees and hears the host and
+  // the people the server says are in the call, nobody else).
   const onlyRef = useRef(only);
   onlyRef.current = only;
+  const inChannel = useRef(new Set());
+  const expiringRef = useRef(onTokenExpiring);
+  expiringRef.current = onTokenExpiring;
 
   const key =
     agora && !agora.mock && enabled ? `${agora.channel}:${agora.uid}` : null;
@@ -80,22 +83,43 @@ export function useAgoraChannel(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [role]);
 
+  // Someone joined or left the call: play them or stop playing them.
+  const onlyKey = only ? only.join() : null;
+  useEffect(() => {
+    if (onlyKey === null) return;
+    const uids = [...inChannel.current];
+    if (!uids.length) return;
+    const ok = uids.filter(uid => onlyRef.current.includes(uid));
+    for (const uid of uids) {
+      eng.current?.muteRemoteAudioStream(uid, !ok.includes(uid));
+      eng.current?.muteRemoteVideoStream(uid, !ok.includes(uid));
+    }
+    setRemoteUids(ok);
+  }, [onlyKey]);
+
   useEffect(() => {
     if (!key) return;
     let cancelled = false;
+    const seen = inChannel.current;
     const handler = {
       onJoinChannelSuccess: () => !cancelled && setJoined(true),
       onUserJoined: (_c, uid) => {
         if (cancelled) return;
-        if (onlyRef.current && uid !== onlyRef.current) {
+        seen.add(uid);
+        if (onlyRef.current && !onlyRef.current.includes(uid)) {
           eng.current?.muteRemoteAudioStream(uid, true);
           eng.current?.muteRemoteVideoStream(uid, true);
           return;
         }
         setRemoteUids(l => (l.includes(uid) ? l : [...l, uid]));
       },
-      onUserOffline: (_c, uid) =>
-        !cancelled && setRemoteUids(l => l.filter(x => x !== uid)),
+      onUserOffline: (_c, uid) => {
+        if (cancelled) return;
+        seen.delete(uid);
+        setRemoteUids(l => l.filter(x => x !== uid));
+      },
+      // Tokens last an hour; without a new one a long call loses its media.
+      onTokenPrivilegeWillExpire: () => !cancelled && expiringRef.current?.(),
       onError: (code, msg) =>
         !cancelled && code !== 0 && setError(`${code} ${msg || ''}`),
     };
@@ -137,6 +161,7 @@ export function useAgoraChannel(
         e.leaveChannel();
         e.stopPreview();
       }
+      seen.clear();
       setReady(false);
       setJoined(false);
       setRemoteUids([]);

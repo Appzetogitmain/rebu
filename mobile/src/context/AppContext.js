@@ -11,6 +11,7 @@ import { Alert, AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ME } from '../data/mock';
 import {
+  API_URL,
   APP_VERSION,
   del,
   get,
@@ -22,10 +23,32 @@ import {
   setToken,
   setUnauthorizedHandler,
 } from '../api/client';
-import { connectSocket, disconnectSocket, onSocket } from '../api/socket';
+import {
+  connectSocket,
+  disconnectSocket,
+  emitLocal,
+  onSocket,
+} from '../api/socket';
 import { refreshHosts } from '../api/hosts';
 import { applyEconomy, hostBalance } from '../data/economy';
-import { activeCall } from '../utils/callState';
+import {
+  activeCall,
+  addRinging,
+  compareRinging,
+  dropRinging,
+} from '../utils/callState';
+import {
+  askCallAccess,
+  askNotifications,
+  finishCallAlert,
+  getPushToken,
+  leaveLockScreen,
+  onCallAlert,
+  setAlertSession,
+  showCallAlert,
+  stopRinging,
+  takeOpenedCall,
+} from '../utils/callAlerts';
 
 const AppContext = createContext(null);
 
@@ -147,21 +170,72 @@ export function AppProvider({ children }) {
   }, []);
 
   // Incoming calls for hosts arrive over the socket (server rings us).
-  useEffect(
-    () =>
-      onSocket('call:incoming', ({ call, caller, joining }) =>
+  useEffect(() => {
+    const offs = [
+      onSocket('call:incoming', ({ call, caller, joining, alert }) => {
+        const ring = {
+          ...caller,
+          photos: caller.photos?.length ? caller.photos : [caller.photo],
+          video: call.type === 'video',
+          call,
+          alert: alert !== false, // she wants call notifications
+        };
+        addRinging(ring);
+        // She's in another app: ring there. (A push does the same if Android has
+        // already paused REBU; the phone rings once either way.)
+        if (ring.alert && AppState.currentState !== 'active')
+          showCallAlert(ring);
         // Already on a call: CallScreen offers to add this caller instead.
-        joining && activeCall.hostInCall
-          ? null
-          : setIncomingCall({
-              ...caller,
-              photos: caller.photos?.length ? caller.photos : [caller.photo],
-              video: call.type === 'video',
-              call,
-            }),
-      ),
-    [],
-  );
+        // Another caller still ringing: this one waits behind it.
+        if (joining && (activeCall.hostInCall || activeCall.ringing.length > 1))
+          return;
+        setIncomingCall(ring);
+      }),
+      onSocket('call:ended', p => {
+        dropRinging(p?.callId);
+        finishCallAlert(p?.callId);
+      }),
+    ];
+    return () => offs.forEach(off => off());
+  }, []);
+
+  // While REBU was in the background it can have missed a call arriving or ending,
+  // so ask the server what is ringing: on opening, on coming back, on reconnecting.
+  const openedCall = useRef(null); // the call notification she tapped
+  const syncRinging = useCallback(async () => {
+    if (AppState.currentState !== 'active') return;
+    openedCall.current = (await takeOpenedCall()) || openedCall.current;
+    const before = activeCall.ringing.map(x => x.call.id);
+    let items;
+    try {
+      ({ items } = await get('/calls?role=host&status=ringing&limit=20'));
+    } catch {
+      return; // no internet yet: runs again when the socket connects
+    }
+    const { missed, gone } = compareRinging(items, before);
+    gone.forEach(callId => emitLocal('call:ended', { callId }));
+    missed
+      .filter(c => c.other)
+      .reverse() // oldest first
+      .forEach(c =>
+        emitLocal('call:incoming', {
+          call: c,
+          caller: c.other,
+          joining: c.joined,
+        }),
+      );
+    const opened = openedCall.current;
+    openedCall.current = null;
+    // During a call, the call screen itself offers to add the new caller.
+    if (activeCall.hostInCall || activeCall.answering) return;
+    const ring = activeCall.ringing.find(x => x.call.id === opened?.callId);
+    if (ring && opened.action === 'answer')
+      setIncomingCall({ ...ring, answer: true });
+    if (!activeCall.ringing.length) {
+      stopRinging();
+      leaveLockScreen();
+    }
+  }, []);
 
   // Availability lives on the server so users see the right online state.
   const setHostOnlineRemote = useCallback(on => {
@@ -293,12 +367,21 @@ export function AppProvider({ children }) {
 
   const endSession = useCallback(async () => {
     disconnectSocket();
+    // Calls and chats must stop reaching a phone nobody is signed in on.
+    if (getToken()) {
+      put('/me/device', { platform: Platform.OS, pushToken: '' }).catch(
+        () => {},
+      );
+    }
+    setAlertSession(null);
+    activeCall.ringing.forEach(x => finishCallAlert(x.call.id));
     await setToken(null);
     setAuthed(false);
     setReconnecting(false);
     setProfileDone(false);
     setHostAvail({ video: false, voice: false });
     setIncomingCall(null);
+    activeCall.ringing = [];
     setStore(EMPTY_STORE);
     setGreeted([]);
     setUnread(0);
@@ -308,6 +391,18 @@ export function AppProvider({ children }) {
     setPayoutMethods([]);
     setHostInfo(null);
     setServerBalance(null);
+  }, []);
+
+  /** Tell the server which app build this is and where to push. */
+  const registerDevice = useCallback(async () => {
+    const session = getToken();
+    const pushToken = await getPushToken();
+    if (!session || getToken() !== session) return; // signed out meanwhile
+    put('/me/device', {
+      platform: Platform.OS,
+      appVersion: APP_VERSION,
+      ...(pushToken && { pushToken }),
+    }).catch(() => {});
   }, []);
 
   /** Everything a signed-in session loads once. */
@@ -320,11 +415,14 @@ export function AppProvider({ children }) {
     get('/social/greeted')
       .then(r => setGreeted(r.ids))
       .catch(() => {});
-    // Tell the server which app build this is (push token comes with FCM).
-    put('/me/device', { platform: Platform.OS, appVersion: APP_VERSION }).catch(
-      () => {},
-    );
-  }, [refreshHostApp, refreshStore, refreshUnread, refreshChatUnread]);
+    registerDevice();
+  }, [
+    refreshHostApp,
+    refreshStore,
+    refreshUnread,
+    refreshChatUnread,
+    registerDevice,
+  ]);
 
   /** After OTP verify: store the token, load the profile, open the socket. */
   const startSession = useCallback(
@@ -451,6 +549,35 @@ export function AppProvider({ children }) {
       sub.remove();
     };
   }, [authed, blockedOut, refreshMe]);
+
+  // Incoming calls: see syncRinging.
+  useEffect(() => {
+    if (!authed) return;
+    setAlertSession(API_URL, getToken());
+    syncRinging();
+    const offs = [
+      onSocket('socket:connect', syncRinging),
+      onCallAlert(type => {
+        if (type === 'token') registerDevice();
+        else if (type === 'sync') syncRinging();
+      }),
+    ];
+    const sub = AppState.addEventListener('change', s => {
+      if (s === 'active') syncRinging();
+    });
+    return () => {
+      offs.forEach(off => off());
+      sub.remove();
+    };
+  }, [authed, registerDevice, syncRinging]);
+  // Everyone gets messages and updates; only hosts get calls, so only they are
+  // asked to let the phone ring over the lock screen.
+  useEffect(() => {
+    if (!authed) return;
+    (isHost && hostOnline ? askCallAccess() : askNotifications()).catch(
+      () => {},
+    );
+  }, [authed, isHost, hostOnline]);
 
   const [hydratedSession, setHydratedSession] = useState(false);
   const [hydratedLocal, setHydratedLocal] = useState(false);

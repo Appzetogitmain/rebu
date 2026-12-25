@@ -41,6 +41,7 @@ export default function RandomCallScreen({ navigation, route }) {
       try {
         const r = await post('/calls/random', {
           type: video ? 'video' : 'voice',
+          group: true,
         });
         if (gone) {
           post(`/calls/${r.call.id}/cancel`).catch(() => {});

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StoreContext } from './store-context'
 import { makeSeed } from './seed'
 import { api, errorText, getToken, setToken, setUnauthorizedHandler } from '../api/client'
+import { disablePush, enablePush, pushState } from '../api/push'
 import { connectAdminSocket, disconnectAdminSocket, onAdminEvent } from '../api/socket'
 
 // Session, app config and sidebar counters come from the REBU backend.
@@ -57,6 +58,7 @@ export default function StoreProvider({ children }) {
 
   const signOut = useCallback(() => {
     setToken(null)
+    disablePush().catch(() => {})
     disconnectAdminSocket()
     setMe(null)
     setConfigState(null)
@@ -79,6 +81,8 @@ export default function StoreProvider({ children }) {
     setBootError(null)
     setAuth('in')
     connectAdminSocket(getToken())
+    // Browsers change their push address now and then.
+    if (pushState() === 'on' && !admin.mustChangePassword) enablePush().catch(() => {})
   }, [])
 
   useEffect(() => {

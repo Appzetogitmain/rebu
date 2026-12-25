@@ -2,10 +2,11 @@
 // `adb reverse tcp:4000 tcp:4000`, so localhost works on device too.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export const API_URL = 'https://rebu.live';
+// Test builds use this computer's backend; release builds always use the live server.
+export const API_URL = __DEV__ ? 'http://localhost:4000' : 'https://rebu.live';
 
 // Keep in step with android/app/build.gradle versionName.
-export const APP_VERSION = '1.5.9';
+export const APP_VERSION = '1.6.1';
 
 const TOKEN_KEY = 'rebu.token.v1';
 let token = null;

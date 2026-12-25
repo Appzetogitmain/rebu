@@ -7,6 +7,11 @@ export const CALL_STATUS = {
     note: 'They didn’t pick up. No coins were charged.',
     charged: false,
   },
+  busy: {
+    label: 'Host is busy',
+    note: 'Try again in a bit. No coins were charged.',
+    charged: false,
+  },
   declined: {
     label: 'Call declined',
     note: 'They’re busy right now. No coins were charged.',

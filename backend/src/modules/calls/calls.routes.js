@@ -24,8 +24,8 @@ const same = (a, b) => String(a) === String(b)
 callsRoutes.post(
   '/',
   ah(async (req, res) => {
-    const body = parse(z.object({ hostId: z.string().min(1), type: callType, random: z.boolean().optional() }), req.body)
-    res.status(201).json(await startCall(req.user, { hostId: body.hostId, type: body.type, random: body.random }))
+    const body = parse(z.object({ hostId: z.string().min(1), type: callType, random: z.boolean().optional(), group: z.boolean().optional() }), req.body)
+    res.status(201).json(await startCall(req.user, { hostId: body.hostId, type: body.type, random: body.random, group: body.group }))
   }),
 )
 
@@ -33,8 +33,8 @@ callsRoutes.post(
 callsRoutes.post(
   '/random',
   ah(async (req, res) => {
-    const { type } = parse(z.object({ type: callType }), req.body)
-    res.status(201).json(await startRandomCall(req.user, type))
+    const { type, group } = parse(z.object({ type: callType, group: z.boolean().optional() }), req.body)
+    res.status(201).json(await startRandomCall(req.user, type, group))
   }),
 )
 
@@ -117,7 +117,7 @@ callsRoutes.post(
   '/:id/token',
   ah(async (req, res) => {
     const call = await loadParticipantCall(req.params.id, req.user._id)
-    const ok = call.status === 'connected' || (call.status === 'ringing' && same(call.caller, req.user._id))
+    const ok = call.status === 'connected' || (call.status === 'ringing' && !call.joined && same(call.caller, req.user._id))
     if (!ok) throw conflict('This call isn’t active.', 'call_not_active')
     res.json({ agora: rtcToken({ channel: call.channel, userId: req.user._id, role: 'publisher' }) })
   }),

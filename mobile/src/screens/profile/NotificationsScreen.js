@@ -10,6 +10,7 @@ import {
 import { useFocusEffect } from '@react-navigation/native';
 import { Megaphone } from 'lucide-react-native';
 import { colors, spacing } from '../../theme';
+import { linkTarget } from '../../navigation/links';
 import { get, post } from '../../api/client';
 import { timeLabel } from '../../api/chat';
 import { useApp } from '../../context/AppContext';
@@ -30,27 +31,6 @@ const KIND_EMOJI = {
   safety: '⚠️',
   reward: '🎉',
 };
-
-/** rebu://… links from the server → a screen in the app. */
-function open(navigation, link, isHost) {
-  const [, path = '', id] = /^rebu:\/\/([^/]+)\/?(.*)$/.exec(link || '') || [];
-  switch (path) {
-    case 'chat':
-      return navigation.navigate('ChatRoom', { chat: { userId: id } });
-    case 'calls':
-      return navigation.navigate('CallHistory');
-    case 'host':
-      if (id === 'earnings') return navigation.navigate('HostDashboard');
-      if (id === 'status') return navigation.navigate('HostStatus');
-      return navigation.navigate(isHost ? 'HostCenter' : 'HostStatus');
-    case 'moment':
-      return navigation.navigate('Moments');
-    case 'wallet':
-      return navigation.navigate('Wallet');
-    default:
-      return null;
-  }
-}
 
 export default function NotificationsScreen({ navigation }) {
   const { setUnread, isHost } = useApp();
@@ -88,7 +68,8 @@ export default function NotificationsScreen({ navigation }) {
       setUnread(u => Math.max(0, u - 1));
       post('/notifications/read', { ids: [n.id] }).catch(() => {});
     }
-    open(navigation, n.deeplink, isHost);
+    const to = linkTarget(n.deeplink, isHost);
+    if (to) navigation.navigate(...to);
   };
 
   return (

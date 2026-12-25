@@ -27,6 +27,7 @@ export function toAppHost(p) {
     videoOn: h.available ? !!h.available.video : !!h.online,
     voiceOn: h.available ? !!h.available.voice : !!h.online,
     busy: !!h.busy,
+    onCall: h.onCall || null, // 'video' | 'voice': on a call others can ask to join
     videoRate: h.rates?.video ?? 40,
     voiceRate: h.rates?.voice ?? 20,
     rating: h.rating ?? 5,

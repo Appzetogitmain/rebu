@@ -10,3 +10,8 @@ dating app scope.pdf
 Thumbs.db
 .vscode/
 .idea/
+
+# Firebase
+google-services.json
+*firebase-adminsdk*.json
+*service-account*.json

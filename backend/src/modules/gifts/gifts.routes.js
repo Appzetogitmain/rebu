@@ -133,7 +133,7 @@ giftsRoutes.post(
     if (out.m) emitMessage(out.m, me)
     addFamilyGift(me._id, total).catch(() => {})
     if (context.type !== 'live') {
-      notify(host._id, { kind: 'gift', title: `${me.name || 'Someone'} sent you ${gift.emoji} ${gift.name}${times}`, body: `${total} coins`, image: me.toPublic().photo, deeplink: `rebu://chat/${me._id}` })
+      notify(host._id, { kind: 'gift', title: `${me.name || 'Someone'} sent you ${gift.emoji} ${gift.name}${times}`, body: `${total} coins`, image: me.toPublic().photo, deeplink: `rebu://chat/${me._id}`, tag: `chat-${me._id}` /* one alert with its chat line */ })
     }
 
     res.status(201).json({ balance: out.balance, gift: shown, quantity, total, fullScreen })

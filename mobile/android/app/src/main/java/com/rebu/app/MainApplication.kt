@@ -18,12 +18,15 @@ class MainApplication : Application(), ReactApplication {
           add(SecureScreenPackage())
           add(HapticsPackage())
           add(EffectsPackage())
+          // Incoming calls ring while the host is in another app.
+          add(CallAlertsPackage())
         },
     )
   }
 
   override fun onCreate() {
     super.onCreate()
+    CallAlerts.init(this)
     loadReactNative(this)
   }
 }

@@ -24,6 +24,7 @@ const callSchema = new Schema(
     flagNote: String,
     rate: { type: Number, required: true }, // coins / minute, frozen at call start
     channel: String,
+    joined: { type: Boolean, default: false }, // started while the host was already on a call (group room)
     connectedAt: Date,
     endedAt: Date,
     endReason: { type: String, enum: ['hangup', 'no_coins', 'timeout', 'declined', 'cancelled', 'disconnect', 'server_restart', 'host_offline', 'admin', 'error'] },

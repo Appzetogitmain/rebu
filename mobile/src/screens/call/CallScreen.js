@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
+  AppState,
   Image,
   Pressable,
   ScrollView,
   StyleSheet,
+  Vibration,
   View,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
@@ -49,7 +52,16 @@ import { CoinIcon } from '../../components/CoinPill';
 import ListRow from '../../components/ListRow';
 import { useSecureScreen } from '../../utils/secure';
 import { OUTCOME } from '../../utils/calls';
-import { activeCall } from '../../utils/callState';
+import { activeCall, dropRinging } from '../../utils/callState';
+import {
+  endOngoingCall,
+  finishCallAlert,
+  leaveLockScreen,
+  onCallAlert,
+  startOngoingCall,
+  startRingback,
+  stopRingback,
+} from '../../utils/callAlerts';
 
 const FILTERS = [
   { key: 'none', label: 'Natural', tint: 'transparent' },
@@ -94,7 +106,7 @@ export default function CallScreen({ navigation, route }) {
     random,
     incoming, // host side: the call was accepted on IncomingCallScreen
   } = route.params;
-  const { user: me, hostRates, hostAgency } = useApp();
+  const { user: me, hostRates, hostAgency, setIncomingCall } = useApp();
   const [other, setOther] = useState(firstUser);
   const insets = useSafeAreaInsets();
   const rate = startVideo ? other.videoRate || 40 : other.voiceRate || 20;
@@ -108,7 +120,6 @@ export default function CallScreen({ navigation, route }) {
   const connected = phase === 'connected';
   const [secs, setSecs] = useState(0);
   const [charged, setCharged] = useState(0);
-  const [earned, setEarned] = useState(0);
   const [lowBalance, setLowBalance] = useState(false);
   const [netDown, setNetDown] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -127,48 +138,108 @@ export default function CallScreen({ navigation, route }) {
   const [playing, setPlaying] = useState(false);
 
   // Host side: more callers can join this call (same channel, billed separately).
-  const [extras, setExtras] = useState([]); // [{ call, user, phase }]
+  // phase: 'ringing' | 'accepting' | 'connected'
+  const [extras, saveExtras] = useState([]); // [{ call, user, phase }]
   const extrasRef = useRef(extras);
-  extrasRef.current = extras;
+  // The ref changes at once: several socket events can arrive before a render.
+  const setExtras = fn => {
+    extrasRef.current = fn(extrasRef.current);
+    saveExtras(extrasRef.current);
+  };
   const joinedExtras = extras.filter(x => x.phase === 'connected');
   const asking = extras.find(x => x.phase === 'ringing');
+  const ending = useRef(false); // the host is ending the call for everyone
+  const handedOver = useRef(false); // waiting callers ring full-screen instead
+  // Host side, for the summary: ₹ per call and everyone who was in the call.
+  const earnedBy = useRef({});
+  const talkedTo = useRef({});
+  const startedAt = useRef(null);
+  const noteEarned = (id, amount) => {
+    if (incoming && id && typeof amount === 'number')
+      earnedBy.current[id] = amount;
+  };
+  // Caller side: the other callers in this call.
+  const [members, setMembers] = useState([]); // [{ uid, user }]
+  const membersRef = useRef(members);
+  membersRef.current = members;
+  const [notice, setNotice] = useState('');
+  const noticeTimer = useRef(null);
+  const showNotice = text => {
+    setNotice(text);
+    clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setNotice(''), 7000);
+  };
   // Chat messages that arrive during the call: a toast plus an inbox button.
   const [inbox, setInbox] = useState([]); // [{ user, text, count }]
   const [chatToast, setChatToast] = useState(null);
   const chatTimer = useRef(null);
 
-  // Callers play only the host (other callers may share the host's channel).
+  // Callers play only the host and the callers the server listed.
   const rtc = useAgoraChannel(agora, {
     video: startVideo,
-    only: incoming ? null : call?.hostUid,
+    only: incoming ? null : [call?.hostUid, ...members.map(m => m.uid)],
+    onTokenExpiring: () =>
+      post(`/calls/${callRef.current?.id}/token`)
+        .then(r => rtc.renew(r.agora.token))
+        .catch(() => {}),
   });
   const has = uid => (uid && rtc.remoteUids.includes(uid) ? uid : null);
   const remoteUid = incoming
-    ? has(call?.callerUid) || rtc.remoteUids[0]
+    ? has(call?.callerUid) || (joinedExtras.length ? null : rtc.remoteUids[0])
     : has(call?.hostUid);
   useEffect(() => {
-    activeCall.hostInCall = !!incoming;
+    const mark = incoming ? callRef.current?.id || true : false;
+    activeCall.hostInCall = mark;
+    // Callers who were already ringing when the host picked up.
+    if (incoming) activeCall.ringing.forEach(c => askToJoin(c.call, c));
     return () => {
-      activeCall.hostInCall = false;
+      // Unless the next call has already taken over.
+      if (activeCall.hostInCall === mark) activeCall.hostInCall = false;
+      if (incoming && !activeCall.ringing.length) leaveLockScreen();
       clearTimeout(chatTimer.current);
+      clearTimeout(noticeTimer.current);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [incoming]);
+  useEffect(() => {
+    if (!incoming || !call?.id) return;
+    talkedTo.current[call.id] = other.name;
+    startedAt.current = startedAt.current || Date.now();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [call?.id]);
 
   const finish = (status, extra = {}) => {
     if (ended.current) return;
     ended.current = true;
+    stopRingback();
+    // Let go of the microphone now: in the background this screen can stay
+    // mounted until REBU is opened again.
+    setAgora(null);
+    endOngoingCall();
+    const people = Object.values(talkedTo.current);
     navigation.replace('CallEnded', {
       user: other,
       status,
       duration: secs > 0 ? fmt(secs) : null,
       coins: extra.charged ?? charged,
-      earned: extra.earned ?? earned,
       incoming,
       video,
       random,
       callId: callRef.current?.id,
       ...extra,
+      earned: Object.values(earnedBy.current).reduce((n, v) => n + v, 0),
+      ...(people.length > 1 && {
+        people,
+        duration: fmt(Math.round((Date.now() - startedAt.current) / 1000)),
+      }),
     });
+    if (!incoming) return;
+    activeCall.hostInCall = false;
+    // Someone was still waiting to join: ring the host for them as usual.
+    if (!ending.current && activeCall.ringing.length) {
+      handedOver.current = true;
+      setIncomingCall(activeCall.ringing[0]);
+    }
   };
 
   // Start the call (caller side). Random matches arrive already started.
@@ -178,8 +249,12 @@ export default function CallScreen({ navigation, route }) {
     (async () => {
       try {
         const r = random
-          ? await post('/calls/random', { type: hostType })
-          : await post('/calls', { hostId: other.id, type: hostType });
+          ? await post('/calls/random', { type: hostType, group: true })
+          : await post('/calls', {
+              hostId: other.id,
+              type: hostType,
+              group: true,
+            });
         if (gone) {
           post(`/calls/${r.call.id}/cancel`).catch(() => {});
           return;
@@ -188,6 +263,8 @@ export default function CallScreen({ navigation, route }) {
         setAgora(r.agora);
         if (pendingAcceptRef.current?.call?.id === r.call.id) {
           setCall(pendingAcceptRef.current.call);
+          if (pendingAcceptRef.current.agora)
+            setAgora(pendingAcceptRef.current.agora);
           setPhase('connected');
         }
       } catch (e) {
@@ -199,7 +276,7 @@ export default function CallScreen({ navigation, route }) {
         }
         finish(
           e.code === 'host_busy' || e.code === 'host_offline'
-            ? 'no_answer'
+            ? 'busy'
             : 'failed',
           {
             note: e.message,
@@ -218,6 +295,7 @@ export default function CallScreen({ navigation, route }) {
   useEffect(
     () => () => {
       for (const x of extrasRef.current) {
+        if (x.phase === 'ringing' && handedOver.current) continue;
         const how = x.phase === 'ringing' ? 'decline' : 'end';
         post(`/calls/${x.call.id}/${how}`).catch(() => {});
       }
@@ -232,11 +310,60 @@ export default function CallScreen({ navigation, route }) {
     [],
   );
 
+  // Keep talking while using another app (Android). The service can only start
+  // with REBU on screen, so try again whenever it comes back.
+  const connectedAt = connected && call?.connectedAt;
+  useEffect(() => {
+    if (!rtc.live) return;
+    const start = () => {
+      if (!ended.current)
+        startOngoingCall(
+          other.name,
+          connectedAt ? new Date(connectedAt).getTime() : 0,
+        );
+    };
+    if (AppState.currentState === 'active') start();
+    const sub = AppState.addEventListener(
+      'change',
+      s => s === 'active' && start(),
+    );
+    return () => sub.remove();
+  }, [rtc.live, other.name, connectedAt]);
+  useEffect(() => endOngoingCall, []);
+  // Android takes the camera away in the background and doesn't give it back by
+  // itself: pause it, and switch it on again on return.
+  const invisibleRef = useRef(invisible);
+  invisibleRef.current = invisible;
+  const rtcRef = useRef(rtc);
+  rtcRef.current = rtc;
+  useEffect(() => {
+    if (!video || !rtc.live) return;
+    const sub = AppState.addEventListener('change', s => {
+      if (!invisibleRef.current) rtcRef.current.setCameraOn(s === 'active');
+    });
+    return () => sub.remove();
+  }, [video, rtc.live]);
+  const endRef = useRef(null);
+  useEffect(
+    () => onCallAlert(type => type === 'hangup' && endRef.current?.()),
+    [],
+  );
+
+  // The caller hears it ring until the host answers or the call ends.
+  const ringingOut = !incoming && phase === 'ringing' && !!call?.id;
+  useEffect(() => {
+    if (!ringingOut || ended.current) return;
+    startRingback();
+    return stopRingback;
+  }, [ringingOut]);
+
   const mine = p => p && callRef.current && p.callId === callRef.current.id;
   useSocketEvent('call:accepted', p => {
     if (callRef.current) {
       if (p?.call?.id === callRef.current.id) {
         setCall(p.call);
+        // Joining a call in progress: the room opens for us only now.
+        if (p.agora) setAgora(p.agora);
         setPhase('connected');
       }
     } else {
@@ -249,17 +376,35 @@ export default function CallScreen({ navigation, route }) {
     setLowBalance(p.balance < p.rate);
   });
   useSocketEvent('call:low_balance', p => mine(p) && setLowBalance(true));
+  useSocketEvent('call:members', p => {
+    if (incoming || !mine(p)) return;
+    const before = membersRef.current.map(m => m.uid);
+    const added = p.members.filter(m => !before.includes(m.uid));
+    setMembers(p.members);
+    if (added.length) {
+      Vibration.vibrate(200);
+      showNotice(
+        `${added
+          .map(m => m.user.name)
+          .join(
+            ', ',
+          )} is in this call too. Everyone can see and hear each other.`,
+      );
+    }
+  });
   useSocketEvent('call:ended', p => {
+    noteEarned(p?.callId, p?.earned);
     const extra = extrasRef.current.find(x => x.call.id === p?.callId);
     if (extra) {
       setExtras(l => l.filter(x => x !== extra));
       return;
     }
     if (!mine(p)) return;
-    const next = extrasRef.current.find(x => x.phase === 'connected');
-    if (incoming && next) {
+    const next = extrasRef.current.find(x => x.phase !== 'ringing');
+    if (incoming && next && !ending.current) {
       setExtras(l => l.filter(x => x !== next));
       setOther(next.user);
+      callRef.current = next.call;
       setCall(next.call);
       setCharged(0);
       return;
@@ -270,23 +415,34 @@ export default function CallScreen({ navigation, route }) {
         : OUTCOME[p.reason] || p.status,
       {
         charged: p.charged ?? charged,
-        earned: p.earned ?? earned,
         // The server's connected time is the one that was billed.
         ...(p.duration > 0 && { duration: fmt(p.duration) }),
       },
     );
   });
+  const askToJoin = (c, user) => {
+    const x = { call: c, user, phase: 'ringing' };
+    setExtras(l => (l.some(e => e.call.id === c.id) ? l : [...l, x]));
+    Vibration.vibrate(400);
+    // The host is in a chat on top of the call, where the card can't be seen.
+    if (!navigation.isFocused()) {
+      Alert.alert(
+        `${user.name} is calling`,
+        'Add them to this call? Everyone will see and hear each other.',
+        [
+          { text: 'Decline', style: 'cancel', onPress: () => dropExtra(x) },
+          { text: 'Accept', onPress: () => acceptExtra(x) },
+        ],
+        { cancelable: false },
+      );
+    }
+  };
   useSocketEvent('call:incoming', p => {
     if (!incoming || !p?.joining || ended.current) return;
-    const user = {
+    askToJoin(p.call, {
       ...p.caller,
       photos: p.caller.photos?.length ? p.caller.photos : [p.caller.photo],
-    };
-    setExtras(l =>
-      l.some(x => x.call.id === p.call.id)
-        ? l
-        : [...l, { call: p.call, user, phase: 'ringing' }],
-    );
+    });
   });
   useSocketEvent('chat:message', p => {
     const m = p?.message;
@@ -332,13 +488,15 @@ export default function CallScreen({ navigation, route }) {
     [],
   );
 
-  useEffect(() => {
-    if (incoming && connected) setEarned(e => e);
-  }, [incoming, connected]);
-
   const acceptExtra = async x => {
+    dropRinging(x.call.id);
+    finishCallAlert(x.call.id);
+    setExtras(l =>
+      l.map(e => (e.call.id === x.call.id ? { ...e, phase: 'accepting' } : e)),
+    );
     try {
       const r = await post(`/calls/${x.call.id}/accept`);
+      talkedTo.current[x.call.id] = x.user.name;
       setExtras(l =>
         l.map(e =>
           e.call.id === x.call.id
@@ -346,11 +504,14 @@ export default function CallScreen({ navigation, route }) {
             : e,
         ),
       );
-    } catch {
-      setExtras(l => l.filter(e => e.call.id !== x.call.id));
+    } catch (e) {
+      showNotice(e.message);
+      setExtras(l => l.filter(i => i.call.id !== x.call.id));
     }
   };
   const dropExtra = x => {
+    dropRinging(x.call.id);
+    finishCallAlert(x.call.id);
     setExtras(l => l.filter(e => e.call.id !== x.call.id));
     const how = x.phase === 'ringing' ? 'decline' : 'end';
     post(`/calls/${x.call.id}/${how}`).catch(() => {});
@@ -380,7 +541,19 @@ export default function CallScreen({ navigation, route }) {
   // Hanging up: cancel while ringing, end once connected. The server's
   // call:ended event (or this response) moves us to the summary.
   const end = async () => {
-    for (const x of extrasRef.current) dropExtra(x);
+    ending.current = true;
+    const all = extrasRef.current;
+    if (all.length) {
+      setExtras(() => []);
+      const done = await Promise.all(
+        all.map(x => {
+          dropRinging(x.call.id);
+          const how = x.phase === 'ringing' ? 'decline' : 'end';
+          return post(`/calls/${x.call.id}/${how}`).catch(() => null);
+        }),
+      );
+      done.forEach(r => noteEarned(r?.call?.id, r?.call?.earned));
+    }
     const c = callRef.current;
     if (!c) return finish('cancelled');
     try {
@@ -388,6 +561,7 @@ export default function CallScreen({ navigation, route }) {
         `/calls/${c.id}/${phase === 'ringing' && !incoming ? 'cancel' : 'end'}`,
       );
       const st = r.call?.status;
+      noteEarned(r.call?.id, r.call?.earned);
       if (st && st !== 'ringing' && st !== 'connected') {
         finish(phase === 'ringing' && !incoming ? 'cancelled' : 'completed', {
           charged: r.call.chargedCoins ?? charged,
@@ -397,36 +571,76 @@ export default function CallScreen({ navigation, route }) {
       finish(phase === 'ringing' ? 'cancelled' : 'completed');
     }
   };
-  const block = () => {
+  endRef.current = end;
+  // The host hanging up a group call ends it for everyone: ask first.
+  const hangUp = () => {
+    if (!joinedExtras.length) return end();
+    Alert.alert(
+      'End the call for everyone?',
+      'To remove one person, tap the ✕ next to their name.',
+      [
+        { text: 'Keep talking', style: 'cancel' },
+        { text: 'End for everyone', style: 'destructive', onPress: end },
+      ],
+    );
+  };
+  // Everyone in the call besides me, for Report / Block.
+  const people = [
+    other,
+    ...(incoming ? joinedExtras : members).map(x => x.user),
+  ];
+  const block = u => {
     setMenu(false);
-    if (other.id) post(`/me/blocked/${other.id}`).catch(() => {});
+    if (u.id) post(`/me/blocked/${u.id}`).catch(() => {});
+    // The host drops only that person from a group call.
+    if (incoming && joinedExtras.length) {
+      const x = joinedExtras.find(e => e.user.id === u.id);
+      if (x) dropExtra(x);
+      else dropFirst();
+      return;
+    }
     end();
   };
   const statusText =
     phase === 'ringing'
       ? random
         ? 'Connecting…'
+        : call?.joined
+        ? 'Waiting for host to accept…'
         : 'Ringing…'
       : netDown
       ? 'Reconnecting…'
+      : people.length > 1
+      ? `${fmt(secs)} · ${people.length + 1} people`
       : fmt(secs);
   const tint = FILTERS.find(f => f.key === filter).tint;
   const photo = other.photo || other.photos?.[0];
+  const tiles = [
+    { user: other, uid: remoteUid },
+    ...(incoming
+      ? joinedExtras.map(x => ({
+          user: x.user,
+          uid: has(x.call.callerUid),
+          extra: x,
+        }))
+      : members.map(m => ({ user: m.user, uid: has(m.uid) }))),
+  ];
+  const perRow = tiles.length > 2 ? 2 : 1;
+  const banner =
+    phase === 'ringing' && call?.joined
+      ? `${other.name} is on a call. If they accept, you join it as a group: everyone can see and hear each other. You pay the full price per minute.`
+      : notice;
 
   return (
     <View style={styles.root}>
-      {/* Remote stream placeholder; split screen when callers joined */}
-      {video && connected && joinedExtras.length ? (
-        <View style={StyleSheet.absoluteFill}>
-          {[
-            { user: other, uid: remoteUid },
-            ...joinedExtras.map(x => ({
-              user: x.user,
-              uid: has(x.call.callerUid),
-              extra: x,
-            })),
-          ].map(t => (
-            <View key={t.user.id} style={styles.tile}>
+      {/* Remote stream placeholder; split screen in a group call */}
+      {video && connected && tiles.length > 1 ? (
+        <View style={[StyleSheet.absoluteFill, perRow > 1 && styles.grid]}>
+          {tiles.map((t, i) => (
+            <View
+              key={t.user.id}
+              style={[styles.tile, perRow > 1 && styles.tileHalf]}
+            >
               {t.uid ? (
                 <RtcSurfaceView
                   canvas={{ uid: t.uid }}
@@ -438,17 +652,19 @@ export default function CallScreen({ navigation, route }) {
                   style={StyleSheet.absoluteFill}
                 />
               )}
-              {/* Joined callers' tags sit at the top, clear of the controls. */}
-              <View style={[styles.tileTag, t.extra && styles.tileTagTop]}>
+              {/* Lower tiles' tags sit at the top, clear of the controls. */}
+              <View style={[styles.tileTag, i >= perRow && styles.tileTagTop]}>
                 <Txt style={styles.tileName} numberOfLines={1}>
                   {t.user.name}
                 </Txt>
-                <Pressable
-                  hitSlop={8}
-                  onPress={() => (t.extra ? dropExtra(t.extra) : dropFirst())}
-                >
-                  <X size={14} color={colors.white} />
-                </Pressable>
+                {incoming ? (
+                  <Pressable
+                    hitSlop={8}
+                    onPress={() => (t.extra ? dropExtra(t.extra) : dropFirst())}
+                  >
+                    <X size={14} color={colors.white} />
+                  </Pressable>
+                ) : null}
               </View>
             </View>
           ))}
@@ -490,11 +706,27 @@ export default function CallScreen({ navigation, route }) {
         <View style={styles.audioCenter}>
           <Avatar uri={photo} size={150} ring frame={other.senderTier} />
           <Txt style={styles.audioName}>{other.name}</Txt>
-          {joinedExtras.length ? (
+          {people.length > 1 && !incoming ? (
             <Txt variant="body" color={colors.white}>
-              + {joinedExtras.map(x => x.user.name).join(', ')}
+              + {members.map(m => m.user.name).join(', ')}
             </Txt>
           ) : null}
+          {/* The host can remove one person from an audio group too. */}
+          {people.length > 1 && incoming
+            ? tiles.map(t => (
+                <View key={t.user.id} style={styles.voiceTag}>
+                  <Txt style={styles.tileName} numberOfLines={1}>
+                    {t.user.name}
+                  </Txt>
+                  <Pressable
+                    hitSlop={8}
+                    onPress={() => (t.extra ? dropExtra(t.extra) : dropFirst())}
+                  >
+                    <X size={14} color={colors.white} />
+                  </Pressable>
+                </View>
+              ))
+            : null}
           <Txt variant="body" color="rgba(255,255,255,0.75)">
             {statusText}
           </Txt>
@@ -507,21 +739,26 @@ export default function CallScreen({ navigation, route }) {
           icon={ChevronDown}
           variant="glass"
           size={38}
-          onPress={end}
+          onPress={hangUp}
         />
         <View style={styles.who}>
           <Avatar uri={photo} size={36} online frame={other.senderTier} />
-          <View>
-            <Txt style={styles.whoName}>
+          <View style={styles.flex}>
+            <Txt style={styles.whoName} numberOfLines={1}>
               {other.name}
               {other.age ? `, ${other.age}` : ''}
             </Txt>
-            <Txt style={styles.whoSub}>{statusText}</Txt>
+            <Txt style={styles.whoSub} numberOfLines={1}>
+              {/* No room here for the group size; the tiles show it. */}
+              {connected && !netDown ? fmt(secs) : statusText}
+            </Txt>
           </View>
         </View>
         <View style={styles.rate}>
           {incoming ? (
-            <Txt style={styles.rateText}>Earning {inr(earnRate)}/min</Txt>
+            <Txt style={styles.rateText}>
+              Earning {inr(earnRate * (1 + joinedExtras.length))}/min
+            </Txt>
           ) : (
             <>
               <CoinIcon size={14} />
@@ -552,7 +789,7 @@ export default function CallScreen({ navigation, route }) {
             <Txt style={styles.joinName} numberOfLines={1}>
               {asking.user.name}
             </Txt>
-            <Txt style={styles.joinSub}>Wants to join · billed separately</Txt>
+            <Txt style={styles.joinSub}>Wants to join · pays full price</Txt>
           </View>
           <Pressable
             style={[styles.joinBtn, styles.joinNo]}
@@ -569,8 +806,17 @@ export default function CallScreen({ navigation, route }) {
         </View>
       ) : null}
 
+      {/* Group call notice */}
+      {banner && !asking ? (
+        <View
+          style={[styles.joinCard, { top: insets.top + (video ? 222 : 60) }]}
+        >
+          <Txt style={[styles.joinName, styles.flex]}>{banner}</Txt>
+        </View>
+      ) : null}
+
       {/* Message toast */}
-      {chatToast && !asking ? (
+      {chatToast && !asking && !banner ? (
         <Pressable
           style={[styles.joinCard, { top: insets.top + (video ? 222 : 60) }]}
           onPress={() => openChat(chatToast.user)}
@@ -743,7 +989,7 @@ export default function CallScreen({ navigation, route }) {
             gradient={['#E5383B', '#E5383B']}
             size={64}
             iconSize={28}
-            onPress={end}
+            onPress={hangUp}
           />
         </View>
       </View>
@@ -843,29 +1089,37 @@ export default function CallScreen({ navigation, route }) {
       </Sheet>
 
       <Sheet visible={menu} onClose={() => setMenu(false)} dark>
-        <ListRow
-          icon={Flag}
-          title={`Report ${other.name}`}
-          subtitle="Nudity, abuse, harassment, fake profile…"
-          onPress={() => {
-            setMenu(false);
-            navigation.navigate('Report', {
-              name: other.name,
-              targetType: incoming ? 'user' : 'host',
-              targetId: other.id,
-            });
-          }}
-          dark
-        />
-        <ListRow
-          icon={Ban}
-          title={`Block ${other.name}`}
-          subtitle="Ends the call. They can't call or message you again."
-          danger
-          last
-          onPress={block}
-          dark
-        />
+        {people.map((u, i) => (
+          <React.Fragment key={u.id || i}>
+            <ListRow
+              icon={Flag}
+              title={`Report ${u.name}`}
+              subtitle="Nudity, abuse, harassment, fake profile…"
+              onPress={() => {
+                setMenu(false);
+                navigation.navigate('Report', {
+                  name: u.name,
+                  targetType: incoming || u !== other ? 'user' : 'host',
+                  targetId: u.id,
+                });
+              }}
+              dark
+            />
+            <ListRow
+              icon={Ban}
+              title={`Block ${u.name}`}
+              subtitle={
+                incoming && people.length > 1
+                  ? "Removes them from the call. They can't call or message you again."
+                  : "Ends the call. They can't call or message you again."
+              }
+              danger
+              last={i === people.length - 1}
+              onPress={() => block(u)}
+              dark
+            />
+          </React.Fragment>
+        ))}
       </Sheet>
 
       <Sheet
@@ -987,6 +1241,17 @@ const styles = StyleSheet.create({
   pipTagText: { fontFamily: fonts.bold, fontSize: 9, color: colors.white },
   rail: { position: 'absolute', right: 12, bottom: 150, gap: 14 },
   tile: { flex: 1, overflow: 'hidden', backgroundColor: '#121212' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap' },
+  tileHalf: { flexGrow: 1, flexShrink: 0, flexBasis: '50%', height: '50%' },
+  voiceTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+  },
   tileTag: {
     position: 'absolute',
     left: 12,

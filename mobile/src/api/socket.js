@@ -9,6 +9,11 @@ import { API_URL } from './client';
 let socket = null;
 const listeners = new Map(); // event -> Set<fn>
 
+/** Hand an event to the subscribers as if the server had just sent it. */
+export function emitLocal(event, payload) {
+  listeners.get(event)?.forEach(fn => fn(payload));
+}
+
 export function connectSocket(token) {
   disconnectSocket();
   socket = io(API_URL, {
@@ -17,9 +22,8 @@ export function connectSocket(token) {
     reconnection: true,
     reconnectionDelay: 1000,
   });
-  socket.onAny((event, payload) => {
-    listeners.get(event)?.forEach(fn => fn(payload));
-  });
+  socket.on('connect', () => emitLocal('socket:connect'));
+  socket.onAny(emitLocal);
   return socket;
 }
 

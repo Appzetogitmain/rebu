@@ -52,7 +52,9 @@ meRoutes.put(
       z.object({ platform: z.enum(['android', 'ios']), pushToken: z.string().max(400).optional(), appVersion: z.string().max(20).optional() }),
       req.body,
     )
-    req.user.device = { ...req.user.device, ...d }
+    // A phone rings for one account only: whoever signed in on it last.
+    if (d.pushToken) await User.updateMany({ _id: { $ne: req.user._id }, 'device.pushToken': d.pushToken }, { $unset: { 'device.pushToken': 1 } })
+    for (const [k, v] of Object.entries(d)) req.user.device[k] = v
     req.user.lastActive = new Date()
     await req.user.save()
     res.json({ ok: true })

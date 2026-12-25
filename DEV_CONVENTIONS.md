@@ -87,7 +87,7 @@ node --watch --env-file=.env src/server.js   # API on :4000 with auto-reload
 
 **Realtime and notifications**
 - Socket events: `toUser(id, event, data)`, `toLive(id, …)`, `toAdmins(…)`. Names are `domain:action` (`call:incoming`, `live:chat`).
-- Tell a user about something with `notify(userId, { kind, title, body, image, deeplink })` from `modules/notifications`. It stores an inbox item, emits `notification:new`, and sends a phone push when they're offline. It never throws.
+- Tell a user about something with `notify(userId, { kind, title, body, image, deeplink })` from `modules/notifications`. It stores an inbox item, emits `notification:new`, and sends a phone push (unless they switched that kind off). It never throws.
 - Background jobs register with `onStartup` / `onShutdown` from `src/hooks.js`.
 
 **Admin**

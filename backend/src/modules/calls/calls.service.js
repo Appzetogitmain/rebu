@@ -63,7 +63,8 @@ export function shapeCall(call, viewerId) {
     status: c.status,
     rate: c.rate,
     channel: c.channel,
-    // Callers play only the host's stream (other callers may share the channel).
+    joined: !!c.joined,
+    // Callers play the host and the callers listed in call:members, nobody else.
     hostUid: uidFor(c.host),
     callerUid: uidFor(c.caller),
     createdAt: c.createdAt,
@@ -88,10 +89,41 @@ const freeHost = hostId =>
     { $set: { 'host.busy': { $gte: ['$host.calls', maxCalls()] } } },
   ], { updatePipeline: true })
 
+// ---- group room ----
+// Calls of one host at the same time share a channel, and everyone in it sees
+// and hears each other. Each call is still billed on its own.
+
+const roomFull = () => conflict('This host is on another call. Try again in a bit.', 'host_busy')
+
+/** Tells callers who else is in the room: all of them, or just `onlyFor`. */
+async function sendMembers(hostId, channel, onlyFor = null) {
+  const calls = await Call.find({ host: hostId, channel, status: 'connected' }, { caller: 1 })
+  if (!calls.length) return
+  const users = await User.find({ _id: { $in: calls.map(c => c.caller) } })
+  const members = users.map(u => ({ uid: uidFor(u._id), user: u.toPublic() }))
+  for (const c of calls) {
+    if (onlyFor && !same(c.caller, onlyFor)) continue
+    toUser(c.caller, 'call:members', { callId: String(c._id), members: members.filter(m => !same(m.user.id, c.caller)) })
+  }
+}
+const membersChanged = c => sendMembers(c.host, c.channel).catch(e => console.error('[calls] members', e))
+
+/** People who blocked each other are never put in the same room. */
+async function blockedInRoom(hostId, caller) {
+  const calls = await Call.find({ host: hostId, status: { $in: ACTIVE } }, { caller: 1 })
+  const ids = calls.map(c => c.caller)
+  if (ids.some(id => caller.blocked?.some(b => same(b, id)))) return true
+  return !!(await User.exists({ _id: { $in: ids }, blocked: caller._id }))
+}
+
 // ---- start ----
 
-/** Validates, atomically claims the host (busy=true), creates the ringing call. */
-export async function startCall(caller, { hostId, type, random = false }) {
+/**
+ * Validates, atomically claims a call slot of the host, creates the ringing call.
+ * group: the caller's app can show a group room. Without it (older apps) the
+ * call can't join, or be joined by, another one.
+ */
+export async function startCall(caller, { hostId, type, random = false, group = false }) {
   if (same(hostId, caller._id)) throw badRequest('You can’t call yourself.')
   if (!mongoose.isValidObjectId(hostId)) throw notFound('Host')
   const host = await User.findById(hostId)
@@ -104,10 +136,14 @@ export async function startCall(caller, { hostId, type, random = false }) {
   if (host.host.available?.[type] === false || host.host.adminOff?.[type]) {
     throw conflict(`${host.host.displayName || host.name || 'This host'} isn’t taking ${type === 'voice' ? 'audio' : 'video'} calls right now.`, 'type_unavailable')
   }
-  if ((host.host.calls || 0) >= maxCalls()) throw conflict('This host is on another call. Try again in a bit.', 'host_busy')
-  // A second caller joins the host's current call channel; same call type only.
-  const current = await Call.findOne({ host: host._id, status: { $in: ACTIVE } }, { channel: 1, type: 1 }).sort({ createdAt: 1 })
-  if (current && current.type !== type) throw conflict(`This host is on a ${current.type} call right now. Try again in a bit.`, 'host_busy')
+  if ((host.host.calls || 0) >= maxCalls()) throw roomFull()
+  // A second caller joins the host's current room; same call type only.
+  if (host.host.calls > 0) {
+    const room = host.host.callRoom
+    if (!group || !room?.group) throw roomFull()
+    if (room.type !== type) throw conflict(`This host is on a ${room.type} call right now. Try again in a bit.`, 'host_busy')
+    if (await blockedInRoom(host._id, caller)) throw roomFull()
+  }
   const rate = host.host.rates?.[type]
   if (!(rate > 0)) throw badRequest(`This host doesn’t take ${type} calls.`)
   if (caller.coins < rate) throw insufficientCoins(rate, caller.coins)
@@ -115,21 +151,30 @@ export async function startCall(caller, { hostId, type, random = false }) {
     throw conflict('You’re already on a call.', 'already_in_call')
   }
 
-  // Claim a call slot atomically; parallel callers can't overfill the host.
-  const claim = await User.updateOne(
-    { _id: host._id, status: 'active', 'host.approved': true, 'host.status': 'active', 'host.online': true, [`host.available.${type}`]: { $ne: false }, [`host.adminOff.${type}`]: { $ne: true }, $expr: { $lt: [callsNow, maxCalls()] } },
+  // Claim a call slot atomically; parallel callers can't overfill the host, and
+  // the first one's room is picked in the same update, so they share it.
+  const _id = new mongoose.Types.ObjectId()
+  const claim = await User.findOneAndUpdate(
+    { _id: host._id, status: 'active', 'host.approved': true, 'host.status': 'active', 'host.online': true, [`host.available.${type}`]: { $ne: false }, [`host.adminOff.${type}`]: { $ne: true }, $expr: {
+      $and: [
+        { $lt: [callsNow, maxCalls()] },
+        { $or: [{ $lte: [callsNow, 0] }, { $and: [group, { $eq: ['$host.callRoom.group', true] }, { $eq: ['$host.callRoom.type', type] }] }] },
+      ],
+    } },
     [
+      { $set: Object.fromEntries(Object.entries({ channel: channelName('call', _id), type, group }).map(([k, v]) => [`host.callRoom.${k}`, { $cond: [{ $lte: [callsNow, 0] }, v, `$host.callRoom.${k}`] }])) },
       { $set: { 'host.calls': { $add: [callsNow, 1] } } },
       { $set: { 'host.busy': { $gte: ['$host.calls', maxCalls()] } } },
     ],
-    { updatePipeline: true },
+    { updatePipeline: true, returnDocument: 'after', projection: { host: 1 } },
   )
-  if (!claim.modifiedCount) throw conflict('This host is on another call. Try again in a bit.', 'host_busy')
+  if (!claim) throw roomFull()
+  const { channel } = claim.host.callRoom
+  const joined = channel !== channelName('call', _id)
 
   let call
   try {
-    const _id = new mongoose.Types.ObjectId()
-    call = await Call.create({ _id, caller: caller._id, host: host._id, type, random, rate, channel: current?.channel || channelName('call', _id) })
+    call = await Call.create({ _id, caller: caller._id, host: host._id, type, random, rate, channel, joined })
   } catch (e) {
     await freeHost(host._id)
     throw e
@@ -139,21 +184,30 @@ export async function startCall(caller, { hostId, type, random = false }) {
     endCall(call._id, { reason: 'timeout' }).catch(e => console.error('[calls] ring timeout', e))
   }, ringMs()))
 
-  // `joining`: the host is already on a call; accepting adds this caller to it.
-  toUser(host._id, 'call:incoming', { call: shapeCall(call, host._id), caller: caller.toPublic(), joining: !!current })
+  // `joining`: the host already has a call; accepting adds this caller to its room.
+  // `alert`: may her phone show this call while she's in another app?
+  const from = caller.toPublic()
+  toUser(host._id, 'call:incoming', { call: shapeCall(call, host._id), caller: from, joining: joined, alert: host.notifPrefs?.calls !== false })
+  // Always pushed: while she uses another app Android freezes REBU, and its socket
+  // can look connected for a while without anything on the phone ringing.
+  // Keep it small: FCM refuses messages over 4 KB.
   notify(host._id, {
     kind: 'call',
-    title: `${caller.name || 'Someone'} is calling`,
+    title: `${from.name || 'Someone'} is calling`,
     body: call.type === 'video' ? 'Incoming video call' : 'Incoming voice call',
     inbox: false,
+    push: 'always',
     urgent: true,
-    data: { callId: String(call._id), type: call.type, caller: caller.toPublic() },
+    ttlSecs: Math.ceil(ringMs() / 1000),
+    data: { callId: String(call._id), type: call.type, callerName: from.name || '', ringMs: ringMs() },
   })
-  return { call: shapeCall(call, caller._id), host: host.toPublic(), agora: tokenFor(call, caller._id) }
+  // A joining caller gets the room's token only once the host accepts (call:accepted),
+  // so nobody can listen in while ringing.
+  return { call: shapeCall(call, caller._id), host: host.toPublic(), agora: joined ? null : tokenFor(call, caller._id) }
 }
 
-/** Random match: an online, free host the caller can afford, preferring ones not called in the last day. */
-export async function startRandomCall(caller, type) {
+/** Random match: an online host the caller can afford; free ones first, preferring ones not called in the last day. */
+export async function startRandomCall(caller, type, group = false) {
   if (getConfig().settings.features?.randomCall === false) throw forbidden('Random calls are turned off right now.')
   const recent = await Call.distinct('host', { caller: caller._id, createdAt: { $gte: new Date(Date.now() - 86_400_000) } })
   const exclude = [caller._id, ...(caller.blocked || [])]
@@ -169,13 +223,16 @@ export async function startRandomCall(caller, type) {
   }
   const affordable = { ...base, [`host.available.${type}`]: { $ne: false }, [`host.adminOff.${type}`]: { $ne: true }, [`host.rates.${type}`]: { $gt: 0, $lte: caller.coins } }
   const sample = (match, size) => User.aggregate([{ $match: match }, { $sample: { size } }, { $project: { _id: 1 } }])
-  const fresh = await sample({ ...affordable, _id: { $nin: [...exclude, ...recent] } }, 5)
-  const any = fresh.length < 5 ? await sample({ ...affordable, _id: { $nin: exclude } }, 5) : []
+  const idle = { ...affordable, 'host.calls': { $in: [0, null] } }
+  const fresh = await sample({ ...idle, _id: { $nin: [...exclude, ...recent] } }, 5)
+  const any = fresh.length < 5 ? await sample({ ...idle, _id: { $nin: exclude } }, 5) : []
+  // Nobody is completely free: ask to join a call that has room.
+  if (group && !fresh.length && !any.length) any.push(...(await sample({ ...affordable, 'host.callRoom.group': true, 'host.callRoom.type': type, _id: { $nin: exclude } }, 5)))
   const ids = [...new Set([...fresh, ...any].map(r => String(r._id)))]
 
   for (const hostId of ids) {
     try {
-      return await startCall(caller, { hostId, type, random: true })
+      return await startCall(caller, { hostId, type, random: true, group })
     } catch (e) {
       if (['host_busy', 'host_offline', 'type_unavailable'].includes(e.code)) continue // lost a race; try the next one
       throw e
@@ -202,7 +259,7 @@ export async function acceptCall(callId, hostUser) {
   }
   clearTimers(call._id)
   const caller = await User.findById(call.caller, { name: 1 })
-  toUser(call.caller, 'call:accepted', { call: shapeCall(call, call.caller) })
+  toUser(call.caller, 'call:accepted', { call: shapeCall(call, call.caller), ...(call.joined && { agora: tokenFor(call, call.caller) }) })
 
   const ctx = { id: call._id, caller: call.caller, host: call.host, type: call.type, rate: call.rate, connectedAt: call.connectedAt.getTime(), fromName: caller?.name }
   const first = await chargeMinute(ctx, 1)
@@ -212,6 +269,7 @@ export async function acceptCall(callId, hostUser) {
     throw conflict('The caller ran out of coins.', 'caller_no_coins')
   }
   scheduleNext(ctx, 1)
+  await membersChanged(call)
   const fresh = await Call.findById(call._id)
   return { call: shapeCall(fresh, hostUser._id), agora: tokenFor(call, hostUser._id) }
 }
@@ -321,9 +379,11 @@ async function finishRinging(c) {
   const base = { callId: String(c._id), status: c.status, reason: c.endReason, duration: 0, minutes: 0 }
   toUser(c.caller, 'call:ended', { ...base, charged: 0, call: shapeCall(c, c.caller) })
   toUser(c.host, 'call:ended', { ...base, earned: 0, call: shapeCall(c, c.host) })
+  // Her phone may be ringing from the push alone: stop it.
+  notify(c.host, { kind: 'call_end', inbox: false, push: 'always', urgent: true, data: { callId: String(c._id) } })
   if (c.status === 'missed') {
     User.findById(c.caller).then(u =>
-      notify(c.host, { kind: 'call', title: `Missed ${c.type} call`, body: `${u?.name || 'Someone'} tried to call you.`, image: u?.toPublic().photo, deeplink: 'rebu://calls' }),
+      notify(c.host, { kind: 'call', push: 'always', title: `Missed ${c.type} call`, body: `${u?.name || 'Someone'} tried to call you.`, image: u?.toPublic().photo, deeplink: 'rebu://calls' }),
     )
   }
   return { call: c }
@@ -337,6 +397,7 @@ async function finishConnected(c) {
   const base = { callId: String(c._id), status: c.status, reason: c.endReason, duration: c.duration, minutes: c.minutes }
   toUser(c.caller, 'call:ended', { ...base, charged: c.chargedCoins, balance: payer?.coins ?? null, call: shapeCall(c, c.caller) })
   toUser(c.host, 'call:ended', { ...base, earned: round2(c.hostNet), call: shapeCall(c, c.host) })
+  await membersChanged(c)
   return { call: c }
 }
 
@@ -385,6 +446,10 @@ export const callSocketHooks = {
     const id = socket.data.userId
     clearTimeout(graceTimers.get(id))
     graceTimers.delete(id)
+    // Back from a dropped connection: the room may have changed meanwhile.
+    Call.findOne({ caller: id, status: 'connected' }, { host: 1, channel: 1 })
+      .then(c => c && sendMembers(c.host, c.channel, id))
+      .catch(e => console.error('[calls] members', e))
   },
   onDisconnect(socket, last) {
     if (!last) return

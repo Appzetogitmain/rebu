@@ -61,6 +61,7 @@ const adminSchema = new mongoose.Schema(
     mustChangePassword: { type: Boolean, default: false },
     avatar: String,
     lastLogin: Date,
+    webPush: [String], // browsers that get notifications (admin/adminPush.js)
   },
   { timestamps: true },
 )
@@ -78,6 +79,7 @@ adminSchema.statics.freshRoles = freshRoles
 adminSchema.methods.toJSON = function () {
   const o = this.toObject()
   delete o.passwordHash
+  delete o.webPush
   o.id = String(o._id)
   o.pages = pagesOf(o.role)
   o.roleName = roleNameOf(o.role)

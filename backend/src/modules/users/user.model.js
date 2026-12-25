@@ -31,6 +31,8 @@ const hostSchema = new Schema(
     available: { video: { type: Boolean, default: true }, voice: { type: Boolean, default: true } },
     busy: { type: Boolean, default: false }, // true when all call slots are taken
     calls: { type: Number, default: 0 }, // ringing + connected calls right now
+    // The room her current calls share. Only meaningful while calls > 0.
+    callRoom: { channel: String, type: { type: String }, group: Boolean },
     agencyId: { type: Schema.Types.ObjectId, ref: 'Agency', default: null },
     callMinutes: { type: Number, default: 0 },
     giftCoins: { type: Number, default: 0 }, // lifetime gift coins received → level
@@ -173,6 +175,8 @@ userSchema.methods.toPublic = function () {
             voice: !!h.online && !h.dnd && h.available?.voice !== false && !h.adminOff?.voice,
           },
           busy: !!(h.busy || h.busyMode),
+          // On a call with a free slot: users can ask to join it ('video' | 'voice').
+          onCall: h.calls > 0 && !h.busy && h.callRoom?.group ? h.callRoom.type : null,
           liveOn: h.liveOn !== false,
           rating: h.rating,
           languages: h.languages,

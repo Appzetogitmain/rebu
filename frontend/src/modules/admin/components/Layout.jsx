@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { KeyRound, LogOut, Menu, Moon, Search, Sun } from 'lucide-react'
+import { Bell, BellOff, KeyRound, LogOut, Menu, Moon, Search, Sun } from 'lucide-react'
 import { NAV, canAccess, roleLabel } from '../routes/nav'
 import { useStore } from '../hooks/useStore'
 import { api } from '../api/client'
+import { disablePush, enablePush, pushState } from '../api/push'
+import { useToast } from '../hooks/useToast'
 import { useTheme } from '../hooks/useTheme'
 import { Avatar, Button } from './ui'
 import { ChangePasswordModal } from './ChangePassword'
@@ -126,6 +128,29 @@ export default function Layout() {
   const [navOpen, setNavOpen] = useState(false)
   const [menu, setMenu] = useState(false)
   const [changingPassword, setChangingPassword] = useState(false)
+  const toast = useToast()
+  const navigate = useNavigate()
+  const [push, setPush] = useState(pushState)
+
+  const togglePush = async () => {
+    try {
+      const now = push === 'on' ? await disablePush() : await enablePush()
+      setPush(now)
+      if (now === 'blocked') toast('Notifications are blocked. Allow them for this site in your browser settings.', 'error')
+      else toast(now === 'on' ? 'Notifications are on in this browser' : 'Notifications are off')
+    } catch {
+      setPush(pushState())
+      toast('Couldn’t change notifications. Check your connection and try again.', 'error')
+    }
+  }
+
+  // A clicked notification opens its page in this tab.
+  useEffect(() => {
+    const sw = navigator.serviceWorker
+    const open = e => e.data?.type === 'admin-open' && navigate(e.data.path)
+    sw?.addEventListener('message', open)
+    return () => sw?.removeEventListener('message', open)
+  }, [navigate])
 
   const groups = NAV.map(g => ({
     ...g,
@@ -202,6 +227,11 @@ export default function Layout() {
                 <div className="a-small a-muted" style={{ padding: '6px 10px' }}>
                   {me.email}
                 </div>
+                {push === 'unsupported' ? null : (
+                  <Button variant="ghost" block icon={push === 'on' ? BellOff : Bell} style={{ justifyContent: 'flex-start' }} onMouseDown={togglePush}>
+                    {push === 'on' ? 'Turn off notifications' : 'Turn on notifications'}
+                  </Button>
+                )}
                 <Button variant="ghost" block icon={KeyRound} style={{ justifyContent: 'flex-start' }} onMouseDown={() => setChangingPassword(true)}>
                   Change password
                 </Button>
