@@ -22,6 +22,7 @@ const profileSchema = z.object({
   job: z.string().trim().max(40).optional(),
   interests: z.array(z.string().trim().min(1).max(30)).max(6).optional(),
   photos: z.array(z.string().url()).max(6).optional(),
+  languages: z.array(z.string().trim().min(2).max(30)).max(8).optional(),
   email: z.string().email().optional(),
 })
 
@@ -37,7 +38,10 @@ meRoutes.patch(
     }
     // Hosts: public name / photos / bio changes go to admin approval (or apply, if approval is off).
     const profileEdit = await submitProfileEdit(req.user, { name: patch.name, photos: patch.photos, bio: patch.bio })
-    Object.assign(req.user, patch)
+    // Languages live on her host profile (the users she talks to filter by them).
+    const { languages, ...rest } = patch
+    if (languages && req.user.host) req.user.host.languages = languages
+    Object.assign(req.user, rest)
     if (req.user.name && req.user.gender && req.user.dob) req.user.profileDone = true
     await req.user.save()
     toAdmins('user:updated', { id: String(req.user._id) })

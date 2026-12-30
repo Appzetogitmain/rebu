@@ -43,11 +43,16 @@ export function applyEconomy(e) {
   ]) {
     if (e[k] !== undefined && e[k] !== null) ECONOMY[k] = e[k];
   }
-  if (e.tdsPct === undefined && e.transferFeePct === undefined && e.withdrawFee !== undefined) {
+  if (
+    e.tdsPct === undefined &&
+    e.transferFeePct === undefined &&
+    e.withdrawFee !== undefined
+  ) {
     ECONOMY.tdsPct = 0;
     ECONOMY.transferFeePct = e.withdrawFee;
   }
-  if (e.commission) ECONOMY.commission = { ...ECONOMY.commission, ...e.commission };
+  if (e.commission)
+    ECONOMY.commission = { ...ECONOMY.commission, ...e.commission };
 }
 
 /** Match backend round2 math so withdrawal preview matches server deduction exactly. */
@@ -55,7 +60,11 @@ export function withdrawalBreakdown(amount, econ = ECONOMY) {
   const n = Number(amount) || 0;
   const tdsPct = Number(econ?.tdsPct ?? ECONOMY.tdsPct ?? 0);
   const transferFeePct = Number(
-    econ?.transferFeePct ?? ECONOMY.transferFeePct ?? econ?.withdrawFee ?? ECONOMY.withdrawFee ?? 0,
+    econ?.transferFeePct ??
+      ECONOMY.transferFeePct ??
+      econ?.withdrawFee ??
+      ECONOMY.withdrawFee ??
+      0,
   );
   const tds = round2((n * tdsPct) / 100);
   const transferFee = round2((n * transferFeePct) / 100);
@@ -83,6 +92,9 @@ export const SOURCES = {
 const round2 = n => Math.round(n * 100) / 100;
 
 /** Gross → commission → agency → net (₹) for one earning record. */
+/** A reversed row (admin refunded the call/gift) pays the host nothing. */
+export const isReversed = rec => rec?.status === 'reversed';
+
 export function split(rec) {
   // Server ledger rows already carry the settled amounts.
   if (typeof rec.net === 'number') {
@@ -107,6 +119,7 @@ export function hostBalance(earnings, withdrawals) {
   let lifetime = 0;
   let onHold = 0;
   for (const e of earnings) {
+    if (isReversed(e)) continue; // refunded: never paid, so it is not lifetime income
     const { net } = split(e);
     lifetime += net;
     if (e.status === 'review') onHold += net;

@@ -8,7 +8,8 @@ export function linkTarget(link, isHost) {
     case 'calls':
       return ['CallHistory'];
     case 'host':
-      if (id === 'earnings') return ['HostDashboard'];
+      if (id === 'earnings') return [isHost ? 'HostDashboard' : 'HostStatus'];
+      if (id === 'withdrawals') return [isHost ? 'Withdraw' : 'HostStatus'];
       if (id === 'status') return ['HostStatus'];
       return [isHost ? 'HostCenter' : 'HostStatus'];
     case 'moment':

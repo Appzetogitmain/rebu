@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Alert, Dimensions, Image, Pressable, StyleSheet, View } from 'react-native';
-import { Briefcase, MapPin, Plus, User, X } from 'lucide-react-native';
+import { Calendar, MapPin, Plus, User, X } from 'lucide-react-native';
 import { colors, radius, spacing } from '../../theme';
 import { INTERESTS } from '../../data/mock';
 import { useApp } from '../../context/AppContext';
@@ -17,6 +17,49 @@ import PhotoSourceSheet from '../../components/PhotoSourceSheet';
 // lays out incorrectly on Android.
 const SLOT_W = (Dimensions.get('window').width - spacing.md * 2 - 20) / 3;
 
+const LANGUAGES = [
+  'Hindi',
+  'English',
+  'Tamil',
+  'Telugu',
+  'Bengali',
+  'Marathi',
+  'Kannada',
+  'Malayalam',
+  'Punjabi',
+  'Gujarati',
+];
+
+// While typing, 15061999 becomes 15-06-1999 (the number pad has no separators).
+const formatDob = v => {
+  const d = v.replace(/\D/g, '').slice(0, 8);
+  return [d.slice(0, 2), d.slice(2, 4), d.slice(4)].filter(Boolean).join('-');
+};
+
+// '2001-04-23' (or a Date) → '23-04-2001' for the field.
+const dobToField = v => {
+  if (!v) return '';
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return '';
+  return [d.getDate(), d.getMonth() + 1, d.getFullYear()]
+    .map((n, i) => (i < 2 ? String(n).padStart(2, '0') : String(n)))
+    .join('-');
+};
+
+// '23-04-2001' → '2001-04-23' (null while the date is incomplete).
+const toIsoDate = v => {
+  const [d, m, y] = v.split(/[^0-9]+/).filter(Boolean);
+  if (!d || !m || !y || y.length !== 4) return null;
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+};
+
+const ageOf = iso => {
+  if (!iso) return null;
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return null;
+  return Math.floor((Date.now() - t) / (365.25 * 864e5));
+};
+
 export default function EditProfileScreen({ navigation }) {
   const { user, applyServerUser, config } = useApp();
   const host = user.server?.host?.approved ? user.server.host : null;
@@ -25,13 +68,24 @@ export default function EditProfileScreen({ navigation }) {
   const [form, setForm] = useState({
     ...user,
     photos: user.server?.photos?.length ? user.photos : [],
-    job: user.server?.job || '',
+    dob: dobToField(user.server?.dob || user.dob),
+    languages: user.server?.host?.languages || [],
     interests: user.server?.interests || [],
   });
   const [picker, setPicker] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  const dobIso = toIsoDate(form.dob);
+  const age = ageOf(dobIso);
+  const dobBad = form.dob.length >= 10 && (age === null || age < 18);
+  const toggleLanguage = l =>
+    set(
+      'languages',
+      form.languages.includes(l)
+        ? form.languages.filter(x => x !== l)
+        : [...form.languages, l].slice(0, 8),
+    );
   const toggle = key =>
     set(
       'interests',
@@ -50,8 +104,8 @@ export default function EditProfileScreen({ navigation }) {
         name: form.name.trim(),
         city: form.city.trim(),
         bio: form.bio.trim(),
-        job: form.job.trim(),
-        interests: form.interests,
+        ...(dobIso ? { dob: dobIso } : {}),
+        ...(host ? { languages: form.languages } : { interests: form.interests }),
         photos,
       });
       applyServerUser(r.user);
@@ -89,7 +143,10 @@ export default function EditProfileScreen({ navigation }) {
             onPress={save}
             loading={busy}
             disabled={
-              busy || form.name.trim().length < 2 || !form.photos.length
+              busy ||
+              form.name.trim().length < 2 ||
+              !form.photos.length ||
+              dobBad
             }
           />
         </View>
@@ -162,19 +219,31 @@ export default function EditProfileScreen({ navigation }) {
           style={styles.field}
         />
         <Input
-          label="Job title"
-          icon={Briefcase}
-          value={form.job}
-          onChangeText={v => set('job', v)}
-          style={styles.field}
-        />
-        <Input
           label="City"
           icon={MapPin}
           value={form.city}
           onChangeText={v => set('city', v)}
           style={styles.field}
         />
+        <Input
+          label="Age"
+          icon={Calendar}
+          placeholder="DD-MM-YYYY"
+          keyboardType="number-pad"
+          maxLength={10}
+          value={form.dob}
+          onChangeText={v => set('dob', formatDob(v))}
+          style={dobBad ? styles.fieldTight : styles.field}
+        />
+        {dobBad ? (
+          <Txt variant="small" color={colors.danger} style={styles.hint}>
+            You must be 18 or older to use REBU.
+          </Txt>
+        ) : age ? (
+          <Txt variant="small" color={colors.textMuted} style={styles.ageHint}>
+            Users see {age}, not your birthday.
+          </Txt>
+        ) : null}
         <Input
           label="About me"
           multiline
@@ -184,21 +253,44 @@ export default function EditProfileScreen({ navigation }) {
           style={styles.field}
         />
 
-        <Txt variant="label" style={styles.label}>
-          Interests
-        </Txt>
-        <View style={styles.wrap}>
-          {INTERESTS.map(i => (
-            <Chip
-              key={i.key}
-              small
-              label={i.label}
-              emoji={i.emoji}
-              selected={form.interests.includes(i.key)}
-              onPress={() => toggle(i.key)}
-            />
-          ))}
-        </View>
+        {host ? (
+          <>
+            <Txt variant="label" style={styles.label}>
+              Languages
+            </Txt>
+            <View style={[styles.wrap, styles.langs]}>
+              {LANGUAGES.map(l => (
+                <Chip
+                  key={l}
+                  small
+                  label={l}
+                  selected={form.languages.includes(l)}
+                  onPress={() => toggleLanguage(l)}
+                />
+              ))}
+            </View>
+          </>
+        ) : null}
+
+        {!host ? (
+          <>
+            <Txt variant="label" style={styles.label}>
+              Interests
+            </Txt>
+            <View style={styles.wrap}>
+              {INTERESTS.map(i => (
+                <Chip
+                  key={i.key}
+                  small
+                  label={i.label}
+                  emoji={i.emoji}
+                  selected={form.interests.includes(i.key)}
+                  onPress={() => toggle(i.key)}
+                />
+              ))}
+            </View>
+          </>
+        ) : null}
       </View>
       <PhotoSourceSheet
         visible={picker}
@@ -219,6 +311,9 @@ const styles = StyleSheet.create({
   body: { paddingHorizontal: spacing.md, paddingTop: 4 },
   label: { marginBottom: 10 },
   field: { marginBottom: 16 },
+  fieldTight: { marginBottom: 6 },
+  ageHint: { marginTop: -10, marginBottom: 16 },
+  langs: { marginBottom: 20 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 22 },
   slot: {
     width: SLOT_W,

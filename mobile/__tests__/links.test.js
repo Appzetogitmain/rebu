@@ -7,6 +7,7 @@ test('links from the server open their screen', () => {
   expect(linkTarget('rebu://user/u1')).toEqual(chat);
   expect(linkTarget('rebu://calls')).toEqual(['CallHistory']);
   expect(linkTarget('rebu://host/earnings', true)).toEqual(['HostDashboard']);
+  expect(linkTarget('rebu://host/withdrawals', true)).toEqual(['Withdraw']);
   expect(linkTarget('rebu://host', true)).toEqual(['HostCenter']);
   expect(linkTarget('rebu://host', false)).toEqual(['HostStatus']);
 });

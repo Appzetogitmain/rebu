@@ -178,7 +178,6 @@ export default function HostDashboardScreen({ inTab }) {
           <View style={styles.statsRow}>
             <Stat label="Rating" value={o ? `${o.rating}` : '—'} icon={Star} />
             <Stat label="Followers" value={o ? count(o.followers) : '—'} />
-            <Stat label="Calls" value={o ? count(o.totalCalls) : '—'} />
           </View>
           <Pressable style={styles.money} onPress={() => go('DashWallet')}>
             <View style={styles.flex}>

@@ -19,13 +19,16 @@ const ALERTS = {
   'application:new': () => ({ page: 'applications', title: 'New host application', body: 'Someone applied to become a host.', url: '/admin/host-applications' }),
   'profileEdit:new': () => ({ page: 'applications', title: 'Host profile change', body: 'A host’s changes are waiting for approval.', url: '/admin/host-applications' }),
   'withdrawal:new': () => ({ page: 'withdrawals', title: 'New withdrawal request', body: 'A host asked for a payout.', url: '/admin/finance/withdrawals' }),
+  'withdrawal:receipt': p => (p.status === 'not_received' ? { page: 'withdrawals', title: 'Payment not received', body: 'A host says a payout didn’t arrive.', url: '/admin/finance/withdrawals?tab=not_received' } : null),
   'dispute:new': () => ({ page: 'disputes', title: 'New earning dispute', body: 'A host reported an earning.', url: '/admin/finance/disputes' }),
 }
 
 async function alertAdmins(event, payload) {
   const make = ALERTS[event]
   if (!make) return
-  const { page, title, body, url } = make(payload || {})
+  const alert = make(payload || {})
+  if (!alert) return
+  const { page, title, body, url } = alert
   await Admin.freshRoles?.()
   const admins = await Admin.find({ status: 'active', 'webPush.0': { $exists: true } })
   await Promise.all(

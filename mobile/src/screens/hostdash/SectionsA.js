@@ -8,16 +8,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import {
-  Camera,
-  Mic,
-  MicOff,
-  PhoneIncoming,
-  PhoneOff,
-  RefreshCw,
-  Video as VideoIcon,
-  Volume2,
-} from 'lucide-react-native';
+import { Camera, PhoneIncoming, Video as VideoIcon } from 'lucide-react-native';
 import { colors, fonts, radius } from '../../theme';
 import { useApp } from '../../context/AppContext';
 import { canGoLive } from '../../utils/hosting';
@@ -176,43 +167,12 @@ export function DashProfileScreen({ navigation }) {
 
 // ---- 2 / 3. Audio and video call sessions -----------------------------------------
 function CallsPage({ type, navigation }) {
-  const { setHostAvailable, hostAvail } = useApp();
-  const [range, setRange] = useState('month');
+  const [range, setRange] = useState('week');
   const label = type === 'video' ? 'Video' : 'Audio';
   const res = useDash(`/host/dash/calls?type=${type}&range=${range}&limit=1`);
-  const list = usePaged(`/host/dash/calls?type=${type}&range=${range}`);
   const s = res.data?.stats;
-  const on = hostAvail[type];
   return (
     <Page title={`${label} Calls`} res={res}>
-      <Card>
-        <View style={kit.row}>
-          <View style={kit.flex}>
-            <Txt style={kit.strong}>
-              Available for {label.toLowerCase()} calls
-            </Txt>
-            <Txt style={kit.muted}>
-              {on
-                ? 'Users can call you now'
-                : 'Off: users can’t start this call type'}
-            </Txt>
-          </View>
-          <Button
-            size="sm"
-            title={on ? 'Turn off' : 'Turn on'}
-            variant={on ? 'outline' : 'primary'}
-            onPress={() => setHostAvailable(type, !on)}
-          />
-        </View>
-        <View style={styles.sep} />
-        <LinkRow
-          icon={type === 'video' ? VideoIcon : PhoneIncoming}
-          title={`Per minute rate: ${res.data?.rate ?? '—'} coins`}
-          subtitle="Change your prices in Host Center"
-          onPress={() => navigation.navigate('HostCenter')}
-          last
-        />
-      </Card>
       <Tabs value={range} onChange={setRange} />
       {s ? (
         <Stats
@@ -224,8 +184,9 @@ function CallsPage({ type, navigation }) {
             },
             { label: 'Answered calls', value: count(s.calls) },
             {
-              label: 'Missed / declined',
+              label: 'Missed calls',
               value: count(s.missed),
+              sub: 'missed, declined or cancelled',
               tone: s.missed ? 'bad' : undefined,
             },
             { label: 'Paid minutes', value: count(s.minutes) },
@@ -238,98 +199,27 @@ function CallsPage({ type, navigation }) {
               label: 'Rating from callers',
               value: s.rating ? `★ ${s.rating}` : '—',
             },
+            ...(s.refunded
+              ? [
+                  {
+                    label: 'Refunded calls',
+                    value: count(s.refunded),
+                    sub: `${rupees(s.refundedAmount)} not paid`,
+                    tone: 'bad',
+                  },
+                ]
+              : []),
           ]}
         />
       ) : null}
-      <Card title="During a call">
-        {[
-          [
-            PhoneIncoming,
-            'Incoming call',
-            'Full-screen alert with the caller’s name; Accept or Reject.',
-          ],
-          [
-            type === 'video' ? Camera : Mic,
-            type === 'video'
-              ? 'Camera on / off · front / back'
-              : 'Mute / unmute',
-            type === 'video'
-              ? 'Turn your camera off any time or flip it.'
-              : 'Tap the mic to mute yourself.',
-          ],
-          [
-            type === 'video' ? MicOff : Volume2,
-            type === 'video' ? 'Microphone on / off' : 'Speaker on / off',
-            type === 'video'
-              ? 'Mute your microphone.'
-              : 'Switch between speaker and earpiece.',
-          ],
-          [
-            type === 'video' ? Volume2 : RefreshCw,
-            type === 'video' ? 'Speaker on / off' : 'Call timer',
-            type === 'video'
-              ? 'Switch between speaker and earpiece.'
-              : 'The duration and your earnings show live.',
-          ],
-          [
-            PhoneOff,
-            'End call',
-            'You’re paid for every started minute while connected.',
-          ],
-        ].map(([Icon, title, sub], i, a) => (
-          <LinkRow
-            key={title}
-            icon={Icon}
-            title={title}
-            subtitle={sub}
-            last={i === a.length - 1}
-            right={<View />}
-            onPress={() => {}}
-          />
-        ))}
-      </Card>
-      <Card title={`${label} call history`}>
-        {list.items.length ? (
-          list.items.map((c, i) => (
-            <View
-              key={c.id}
-              style={[
-                styles.item,
-                i < list.items.length - 1 && styles.itemBorder,
-              ]}
-            >
-              <Image
-                source={c.caller.photo ? { uri: c.caller.photo } : undefined}
-                style={styles.small}
-              />
-              <View style={kit.flex}>
-                <Txt style={kit.strong}>{c.caller.name}</Txt>
-                <Txt style={kit.muted}>
-                  {c.status === 'answered'
-                    ? `${duration(c.duration)} · ${c.minutes} min paid`
-                    : c.status === 'declined'
-                    ? 'Declined'
-                    : c.status === 'missed'
-                    ? 'Missed'
-                    : c.status}{' '}
-                  · {dateTime(c.at)}
-                </Txt>
-              </View>
-              <Txt style={c.earnings ? kit.plus : kit.muted}>
-                {c.earnings ? `+${rupees(c.earnings)}` : '—'}
-              </Txt>
-            </View>
-          ))
-        ) : (
-          <Empty
-            text={
-              list.loading
-                ? 'Loading…'
-                : `No ${label.toLowerCase()} calls in this period.`
-            }
-          />
-        )}
-        <MoreButton list={list} />
+      <Card>
+        <LinkRow
+          icon={type === 'video' ? VideoIcon : PhoneIncoming}
+          title={`Per minute rate: ${res.data?.rate ?? '—'} coins`}
+          subtitle="Change your prices in Host Center"
+          onPress={() => navigation.navigate('HostCenter')}
+          last
+        />
       </Card>
     </Page>
   );
@@ -340,7 +230,7 @@ export const DashVideoScreen = props => <CallsPage {...props} type="video" />;
 // ---- 4. Live streaming ----------------------------------------------------------------
 export function DashLiveScreen({ navigation }) {
   const { user, config } = useApp();
-  const [range, setRange] = useState('month');
+  const [range, setRange] = useState('week');
   const res = useDash(`/host/dash/lives?range=${range}&limit=1`);
   const list = usePaged(`/host/dash/lives?range=${range}`);
   const s = res.data?.stats;
@@ -429,7 +319,7 @@ export function DashLiveScreen({ navigation }) {
 // ---- 5. Gifts -------------------------------------------------------------------------
 export function DashGiftsScreen() {
   const { config } = useApp();
-  const [range, setRange] = useState('month');
+  const [range, setRange] = useState('week');
   const [tab, setTab] = useState('history');
   const res = useDash(`/host/dash/gifts?range=${range}&limit=1`);
   const list = usePaged(`/host/dash/gifts?range=${range}`);
@@ -609,12 +499,6 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.borderStrong,
   },
   liveItem: { paddingVertical: 10, gap: 2 },
-  small: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.surfaceMuted,
-  },
   right: { alignItems: 'flex-end' },
 });
 

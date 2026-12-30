@@ -32,6 +32,7 @@ export async function loadConfig() {
   out.settings.limits = { ...DEFAULT_CONFIG.settings.limits, ...out.settings.limits }
   out.settings.hostApply = { ...DEFAULT_CONFIG.settings.hostApply, ...out.settings.hostApply }
   out.economy = { ...DEFAULT_CONFIG.economy, ...out.economy }
+  out.withdrawal = { ...DEFAULT_CONFIG.withdrawal, ...out.withdrawal }
   // Backfill separate TDS / Transfer fee on servers saved with only withdrawFee.
   const savedEcon = rows.find(r => r.key === 'economy')?.value
   if (savedEcon && savedEcon.tdsPct === undefined && savedEcon.transferFeePct === undefined) {
@@ -64,6 +65,20 @@ export async function setConfig(key, value, by) {
   return cache[key]
 }
 
+/** Active terms with {min}, {perDay}, {maxAmount} and {payoutTime} filled in from the live rules. */
+function withdrawalTerms(c) {
+  const inr = n => `₹${Number(n).toLocaleString('en-IN')}`
+  const values = {
+    min: inr(c.economy.minWithdraw),
+    maxAmount: inr(c.economy.maxWithdrawPerDay),
+    perDay: c.withdrawal.maxPerDay || 'unlimited',
+    payoutTime: c.economy.payoutTime,
+  }
+  return c.withdrawal.terms
+    .filter(t => t.active)
+    .map(t => ({ id: t.id, text: t.text.replace(/\{(min|maxAmount|perDay|payoutTime)\}/g, (_, k) => String(values[k])) }))
+}
+
 /** The subset the app needs (no moderation keyword lists, no commission). */
 export function publicConfig() {
   const c = getConfig()
@@ -82,6 +97,11 @@ export function publicConfig() {
       payoutTime: c.economy.payoutTime,
       commission: c.economy.commission, // hosts see their share in the app
       agencyCut: c.economy.agencyCut,
+    },
+    withdrawal: {
+      maxPerDay: c.withdrawal.maxPerDay,
+      maxAmountPerDay: c.economy.maxWithdrawPerDay,
+      terms: withdrawalTerms(c),
     },
     coinPacks: c.coinPacks.filter(p => p.active),
     // Animations go out as `lottie`. Apps before 1.4.5 fetched every `animation` at

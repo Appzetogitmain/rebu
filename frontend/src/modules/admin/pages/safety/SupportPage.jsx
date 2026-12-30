@@ -13,7 +13,7 @@ const CANNED = [
   { key: 'refund', label: 'Refund initiated', text: 'We’ve initiated a refund to your original payment method. It usually reaches your account in 5–7 working days.' },
   { key: 'payid', label: 'Please share your payment ID', text: 'To help us trace this, please share the payment ID (it starts with “pay_”) or the UPI transaction ID from your bank app, along with a screenshot.' },
   { key: 'call', label: 'Call coins returned', text: 'Sorry about the dropped call. We’ve returned the coins for the affected minutes to your wallet.' },
-  { key: 'withdraw', label: 'Withdrawal in progress', text: 'Your withdrawal is being processed by our finance team. Payouts usually complete within 24–48 hours.' },
+  { key: 'withdraw', label: 'Withdrawal in progress', text: 'Your withdrawal is being processed by our finance team. You can see the expected time on the Withdraw screen once it’s approved.' },
   { key: 'safety', label: 'Safety team reviewing', text: 'Thank you for telling us. Our safety team is reviewing this now and will take action against the account if needed. You can also block them from their profile.' },
 ]
 

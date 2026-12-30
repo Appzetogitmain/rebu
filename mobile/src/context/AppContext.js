@@ -56,8 +56,11 @@ const AppContext = createContext(null);
 const STORE_KEY = 'rebu.state.v2';
 
 // Restoring the saved session at launch.
-const RESTORE_TIMEOUT_MS = 20000;
+const RESTORE_TIMEOUT_MS = 8000;
 const RESTORE_RETRY_MS = 5000;
+// While the reconnecting screen is up, try again often so the app opens the
+// moment the network comes back.
+const RECONNECT_RETRY_MS = 1500;
 const withTimeout = (promise, ms) => {
   let timer;
   return Promise.race([
@@ -141,6 +144,7 @@ export function AppProvider({ children }) {
   // Host money (GET /host/*).
   const [earnings, setEarnings] = useState([]);
   const [withdrawals, setWithdrawals] = useState([]);
+  const [withdrawLimits, setWithdrawLimits] = useState(null); // what's left today
   const [payoutMethods, setPayoutMethods] = useState([]);
   const [hostAgency, setHostAgency] = useState(null);
   const [hostInfo, setHostInfo] = useState(null); // GET /host/me
@@ -307,6 +311,7 @@ export function AppProvider({ children }) {
       })),
     );
     setWithdrawals(wd.items);
+    setWithdrawLimits(wd.limits || null);
     setPayoutMethods(pm.items);
   }, []);
 
@@ -379,6 +384,15 @@ export function AppProvider({ children }) {
     setAuthed(false);
     setReconnecting(false);
     setProfileDone(false);
+    // Nothing about the account that just signed out may survive into the next
+    // one: the role above all, or a user could land on the host's Menu tab.
+    setUser(ME);
+    setCoinsFromServer(0);
+    setIsHost(false);
+    setHostApp({ status: 'none' });
+    setHostRates({ video: 40, voice: 20 });
+    setHostAgency(null);
+    setFollowing([]);
     setHostAvail({ video: false, voice: false });
     setIncomingCall(null);
     activeCall.ringing = [];
@@ -388,10 +402,11 @@ export function AppProvider({ children }) {
     setChatUnread(0);
     setEarnings([]);
     setWithdrawals([]);
+    setWithdrawLimits(null);
     setPayoutMethods([]);
     setHostInfo(null);
     setServerBalance(null);
-  }, []);
+  }, [setCoinsFromServer]);
 
   /** Tell the server which app build this is and where to push. */
   const registerDevice = useCallback(async () => {
@@ -469,31 +484,36 @@ export function AppProvider({ children }) {
    * REBU (no internet, server trouble, a Wi-Fi login page) keeps the login and
    * shows the reconnecting screen instead of the sign-in screen.
    */
-  const restoring = useRef(false);
-  const restoreSession = useCallback(async () => {
-    if (restoring.current) return;
-    restoring.current = true;
-    let t = null;
-    try {
-      t = await loadToken();
-      if (t) {
-        const { user: u } = await withTimeout(get('/me'), RESTORE_TIMEOUT_MS);
-        if (getToken() !== t) return; // signed out while we waited
-        if (!u) throw new Error('unexpected reply');
-        loadConfig();
-        connectSocket(t);
-        applyServerUser(u);
-        setAuthed(true);
-        loadSession();
+  const restoring = useRef(null);
+  const restoreSession = useCallback(() => {
+    // One attempt at a time: "Try again" waits on the one already running
+    // instead of doing nothing.
+    if (restoring.current) return restoring.current;
+    const run = async () => {
+      let t = null;
+      try {
+        t = await loadToken();
+        if (t) {
+          const { user: u } = await withTimeout(get('/me'), RESTORE_TIMEOUT_MS);
+          if (getToken() !== t) return; // signed out while we waited
+          if (!u) throw new Error('unexpected reply');
+          loadConfig();
+          connectSocket(t);
+          applyServerUser(u);
+          setAuthed(true);
+          loadSession();
+        }
+        setReconnecting(false);
+      } catch (e) {
+        if (t && getToken() !== t) return;
+        if (sessionIsOver(e)) await endSession();
+        else setReconnecting(true);
+      } finally {
+        restoring.current = null;
       }
-      setReconnecting(false);
-    } catch (e) {
-      if (t && getToken() !== t) return;
-      if (sessionIsOver(e)) await endSession();
-      else setReconnecting(true);
-    } finally {
-      restoring.current = false;
-    }
+    };
+    restoring.current = run();
+    return restoring.current;
   }, [applyServerUser, endSession, loadConfig, loadSession]);
 
   /** Signed out by REBU (banned or suspended): say why, on the sign-in screen. */
@@ -593,7 +613,7 @@ export function AppProvider({ children }) {
   // Keep trying while REBU can't be reached, and at once when the app reopens.
   useEffect(() => {
     if (!reconnecting) return;
-    const timer = setInterval(restoreSession, RESTORE_RETRY_MS);
+    const timer = setInterval(restoreSession, RECONNECT_RETRY_MS);
     const sub = AppState.addEventListener('change', s => {
       if (s === 'active') restoreSession();
     });
@@ -706,6 +726,15 @@ export function AppProvider({ children }) {
     const r = await post('/host/withdrawals', { amount, methodId });
     setServerBalance(r.balance);
     setWithdrawals(list => [r.withdrawal, ...list]);
+    if (r.limits) setWithdrawLimits(r.limits);
+    return r.withdrawal;
+  }, []);
+
+  /** "Payment received" / "Not received" on an approved withdrawal. */
+  const confirmWithdrawal = useCallback(async (id, received, note = '') => {
+    const r = await post(`/host/withdrawals/${id}/receipt`, { received, note });
+    setServerBalance(r.balance);
+    setWithdrawals(list => list.map(w => (w.id === id ? r.withdrawal : w)));
     return r.withdrawal;
   }, []);
 
@@ -843,6 +872,7 @@ export function AppProvider({ children }) {
       incomingCall,
       earnings,
       withdrawals,
+      withdrawLimits,
       payoutMethods,
       hostAgency,
       hostInfo,
@@ -881,6 +911,7 @@ export function AppProvider({ children }) {
       setPayoutMethods,
       addEarning,
       requestWithdrawal,
+      confirmWithdrawal,
       addPayoutMethod,
       removePayoutMethod,
       reportEarning,
@@ -920,6 +951,7 @@ export function AppProvider({ children }) {
       incomingCall,
       earnings,
       withdrawals,
+      withdrawLimits,
       payoutMethods,
       hostAgency,
       hostInfo,
@@ -949,6 +981,7 @@ export function AppProvider({ children }) {
       joinAgency,
       addEarning,
       requestWithdrawal,
+      confirmWithdrawal,
       addPayoutMethod,
       removePayoutMethod,
       reportEarning,

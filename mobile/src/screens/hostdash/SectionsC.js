@@ -176,7 +176,7 @@ const FAQ = [
   ],
   [
     'How do withdrawals work?',
-    'Add a bank account or UPI ID, then withdraw once your available balance reaches the minimum. Payouts are made within 24–48 hours after approval.',
+    'Add a bank account or UPI ID, then withdraw once your available balance reaches the minimum. The admin checks each request, and once it’s approved the Withdraw screen shows when to expect the money.',
   ],
   [
     'Why is some money pending?',

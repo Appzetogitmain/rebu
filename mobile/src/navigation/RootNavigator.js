@@ -515,7 +515,12 @@ export default function RootNavigator() {
               component={HostCenterScreen}
               options={withHeader}
             />
-            {/* Host Dashboard: the hub (also the hosts' Menu tab) and its 20 sections */}
+            {/* Host Dashboard: the hub (also the hosts' Menu tab) and its 20 sections.
+                Hosts only — for anyone else these screens don't exist, so a stale
+                deeplink or an old back stack can't open one. A host who loses the
+                role mid-session is dropped back to the tabs as they unmount. */}
+            {!isHost ? null : (
+              <>
             <Stack.Screen name="HostDash" component={HostHubScreen} options={withHeader} />
             <Stack.Screen name="DashProfile" component={DashProfileScreen} options={withHeader} />
             <Stack.Screen name="DashAudio" component={DashAudioScreen} options={withHeader} />
@@ -537,6 +542,8 @@ export default function RootNavigator() {
             <Stack.Screen name="DashReferral" component={DashReferralScreen} options={withHeader} />
             <Stack.Screen name="DashRules" component={DashRulesScreen} options={withHeader} />
             <Stack.Screen name="DashHostId" component={DashHostIdScreen} options={withHeader} />
+              </>
+            )}
             <Stack.Screen
               name="GoLive"
               component={GoLiveScreen}

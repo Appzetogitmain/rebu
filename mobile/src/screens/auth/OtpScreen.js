@@ -84,7 +84,7 @@ export default function OtpScreen({ navigation, route }) {
           <Txt
             variant="bodyMedium"
             color={colors.primary}
-            onPress={() => navigation.goBack()}
+            onPress={() => navigation.canGoBack() && navigation.goBack()}
           >
             Edit
           </Txt>

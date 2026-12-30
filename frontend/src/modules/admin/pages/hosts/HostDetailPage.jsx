@@ -914,6 +914,12 @@ function HostDetail({ d, reload }) {
                 render: w => (
                   <span>
                     <Status value={w.status} />
+                    {w.eta?.text ? <span className="a-small a-muted" style={{ display: 'block' }}>Told: {w.eta.text}</span> : null}
+                    {w.receipt?.status ? (
+                      <span className={`a-small ${w.receipt.status === 'received' ? 'a-muted' : 'a-danger'}`} style={{ display: 'block' }}>
+                        {w.receipt.status === 'received' ? 'Host received it' : 'Host says not received'}
+                      </span>
+                    ) : null}
                     {w.utr ? <span className="a-small a-muted a-mono" style={{ display: 'block' }}>{w.utr}</span> : null}
                     {w.note ? <span className="a-small a-muted" style={{ display: 'block' }}>{w.note}</span> : null}
                   </span>

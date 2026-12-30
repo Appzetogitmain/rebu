@@ -6,6 +6,7 @@ import { allow, requireAdmin } from '../../core/auth.js'
 import { toUser } from '../../core/realtime.js'
 import { notify } from '../notifications/notifications.js'
 import { Admin } from '../admins/admin.model.js'
+import { PayoutMethod } from '../hosts/hosts.models.js'
 import { audit } from '../audit/audit.model.js'
 import { User } from '../users/user.model.js'
 import { CoinTxn, Payment } from '../wallet/wallet.models.js'
@@ -170,6 +171,19 @@ financeAdmin.post(
 )
 
 // ── Withdrawals ──────────────────────────────────────────────────────────
+// The host said the money didn't arrive and finance hasn't dealt with it yet.
+const NOT_RECEIVED = { status: { $in: ['processing', 'paid'] }, 'receipt.status': 'not_received' }
+
+const etaIn = z
+  .object({ from: z.number().int().min(1).max(999), to: z.number().int().min(1).max(999), unit: z.enum(['hours', 'days']) })
+  .strict()
+  .refine(e => e.to >= e.from, { message: 'The second number must be the same or higher', path: ['to'] })
+/** { from: 2, to: 3, unit: 'hours' } → { text: '2–3 hours', by: Date } */
+const makeEta = e => ({
+  text: `${e.from === e.to ? e.to : `${e.from}–${e.to}`} ${e.to === 1 ? e.unit.slice(0, -1) : e.unit}`,
+  by: new Date(Date.now() + e.to * (e.unit === 'days' ? DAY : 3600000)),
+})
+
 const wdRow = (w, people) => {
   const h = people.get(String(w.host))
   const m = w.method || {}
@@ -196,9 +210,9 @@ financeAdmin.get(
       base.$or = [{ host: { $in: await idsByName(term) } }, { utr: term }, ...(/^[a-f\d]{24}$/i.test(term) ? [{ _id: term }] : [])]
     }
     const status = ['requested', 'processing', 'paid', 'rejected'].includes(q.status) ? q.status : null
-    const f = status ? { ...base, status } : base
+    const f = q.status === 'not_received' ? { ...base, ...NOT_RECEIVED } : status ? { ...base, status } : base
     const sort = sorting(q, { ts: 'createdAt', amount: 'amount' }, status === 'requested' ? { createdAt: 1 } : { createdAt: -1 })
-    const [rows, total, totals] = await Promise.all([
+    const [rows, total, totals, [missing]] = await Promise.all([
       Withdrawal.find(f).sort(sort).skip(pg.skip).limit(pg.limit).lean(),
       Withdrawal.countDocuments(f),
       Withdrawal.aggregate([
@@ -214,16 +228,21 @@ financeAdmin.get(
           },
         },
       ]),
+      Withdrawal.aggregate([{ $match: { ...base, ...NOT_RECEIVED } }, { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$amount' }, net: { $sum: '$net' } } }]),
     ])
     const people = await whoMap(rows.map(w => w.host))
     res.json({
       ...paged(rows.map(w => wdRow(w, people)), total, pg),
-      totals: Object.fromEntries(
-        totals.map(t => [
-          t._id,
-          { count: t.count, amount: round2(t.amount), tds: round2(t.tds), transferFee: round2(t.transferFee), net: round2(t.net) },
-        ]),
-      ),
+      totals: {
+        ...Object.fromEntries(
+          totals.map(t => [
+            t._id,
+            { count: t.count, amount: round2(t.amount), tds: round2(t.tds), transferFee: round2(t.transferFee), net: round2(t.net) },
+          ]),
+        ),
+        // Also counted in processing/paid above.
+        not_received: { count: missing?.count || 0, amount: round2(missing?.amount || 0), net: round2(missing?.net || 0) },
+      },
     })
   }),
 )
@@ -242,9 +261,24 @@ financeAdmin.get(
   }),
 )
 
-/** Conditional status move; 409 if it's no longer in `from`. */
-async function moveWithdrawal(req, id, from, set) {
-  const w = await Withdrawal.findOneAndUpdate({ _id: id, status: { $in: from } }, { $set: { ...set, handledBy: req.admin.name } }, { returnDocument: 'after' }).lean()
+// The full bank account, needed to make the transfer. Every look is in the audit log.
+financeAdmin.post(
+  '/withdrawals/:id/account',
+  ah(async (req, res) => {
+    const w = await Withdrawal.findById(req.params.id).select('+method.accountFull').lean()
+    if (!w) throw notFound('Withdrawal')
+    // Requests made before the number was kept: read the saved account, if it's still there.
+    const account = w.method?.accountFull || (w.method?.methodId && (await PayoutMethod.findOne({ _id: w.method.methodId, host: w.host }, { account: 1 }).lean())?.account)
+    if (!account) throw notFound('Bank account')
+    await audit(req, 'Viewed full payout account', w._id, { host: String(w.host) })
+    res.json({ account, ifsc: w.method.ifsc, holder: w.method.holder })
+  }),
+)
+
+/** Conditional status move; 409 if it's no longer in `from` (or, with `orMissing`, reported as not received). */
+async function moveWithdrawal(req, id, from, set, { orMissing = false, unset } = {}) {
+  const match = orMissing ? { $or: [{ status: { $in: from } }, NOT_RECEIVED] } : { status: { $in: from } }
+  const w = await Withdrawal.findOneAndUpdate({ _id: id, ...match }, { $set: { ...set, handledBy: req.admin.name }, ...(unset ? { $unset: unset } : {}) }, { returnDocument: 'after' }).lean()
   if (!w) {
     const cur = await Withdrawal.findById(id, { status: 1 }).lean()
     if (!cur) throw notFound('Withdrawal')
@@ -256,27 +290,28 @@ async function moveWithdrawal(req, id, from, set) {
 }
 
 const PAYOUT_TEXT = {
-  processing: w => ['Payout approved', `₹${w.net} is on its way to ${w.method?.label || 'your account'}.`],
+  processing: w => ['Payout approved', `₹${w.net} will reach ${w.method?.label || 'your account'}${w.eta?.text ? ` in ${w.eta.text}` : ' soon'}. Tell us in the app once it arrives.`],
   paid: w => ['Payout sent 🎉', `₹${w.net} was paid${w.utr ? ` (UTR ${w.utr})` : ''}.`],
   rejected: w => ['Payout rejected', w.note || `₹${w.amount} is back in your available balance.`],
 }
 function notifyPayout(w) {
   const t = PAYOUT_TEXT[w.status]?.(w)
-  if (t) notify(w.host, { kind: 'payout', title: t[0], body: t[1], deeplink: 'rebu://host/earnings', push: 'always' })
+  if (t) notify(w.host, { kind: 'payout', title: t[0], body: t[1], deeplink: 'rebu://host/withdrawals', push: 'always' })
 }
 
 financeAdmin.post(
   '/withdrawals/bulk-approve',
   ah(async (req, res) => {
-    const { ids } = parse(z.object({ ids: idList }), req.body)
+    const { ids, eta: e } = parse(z.object({ ids: idList, eta: etaIn }), req.body)
+    const eta = makeEta(e)
     const done = []
     for (const id of ids) {
-      const w = await Withdrawal.findOneAndUpdate({ _id: id, status: 'requested' }, { $set: { status: 'processing', approvedAt: new Date(), handledBy: req.admin.name } }, { returnDocument: 'after' }).lean()
+      const w = await Withdrawal.findOneAndUpdate({ _id: id, status: 'requested' }, { $set: { status: 'processing', eta, approvedAt: new Date(), handledBy: req.admin.name } }, { returnDocument: 'after' }).lean()
       if (!w) continue
       done.push(String(w._id))
       toUser(w.host, 'withdrawal:update', { id: String(w._id), status: w.status })
       notifyPayout(w)
-      await audit(req, `Approved withdrawal ₹${w.amount} (bulk)`, w._id)
+      await audit(req, `Approved withdrawal ₹${w.amount} · ${eta.text} (bulk)`, w._id)
     }
     res.json({ approved: done.length, ids: done, skipped: ids.length - done.length })
   }),
@@ -285,8 +320,9 @@ financeAdmin.post(
 financeAdmin.post(
   '/withdrawals/:id/approve',
   ah(async (req, res) => {
-    const w = await moveWithdrawal(req, req.params.id, ['requested'], { status: 'processing', approvedAt: new Date() })
-    await audit(req, `Approved withdrawal ₹${w.amount}`, w._id)
+    const eta = makeEta(parse(z.object({ eta: etaIn }), req.body || {}).eta)
+    const w = await moveWithdrawal(req, req.params.id, ['requested'], { status: 'processing', eta, approvedAt: new Date() })
+    await audit(req, `Approved withdrawal ₹${w.amount} · ${eta.text}`, w._id)
     res.json({ withdrawal: wdRow(w, await whoMap([w.host])) })
   }),
 )
@@ -294,8 +330,9 @@ financeAdmin.post(
 financeAdmin.post(
   '/withdrawals/:id/paid',
   ah(async (req, res) => {
+    // Paying again after "not received" clears the answer, so the host is asked once more.
     const { utr } = parse(z.object({ utr: z.string().trim().regex(/^[A-Za-z0-9]{6,30}$/, 'Enter the bank UTR / reference') }), req.body)
-    const w = await moveWithdrawal(req, req.params.id, ['processing'], { status: 'paid', utr, paidAt: new Date() })
+    const w = await moveWithdrawal(req, req.params.id, ['processing'], { status: 'paid', utr, paidAt: new Date() }, { orMissing: true, unset: { receipt: 1 } })
     await audit(req, `Marked withdrawal paid · UTR ${utr}`, w._id)
     res.json({ withdrawal: wdRow(w, await whoMap([w.host])) })
   }),
@@ -306,7 +343,8 @@ financeAdmin.post(
   ah(async (req, res) => {
     const { reason } = parse(z.object({ reason: z.string().trim().min(2).max(300) }), req.body)
     // Rejected withdrawals drop out of hostBalance(), so the amount is available again.
-    const w = await moveWithdrawal(req, req.params.id, ['requested', 'processing'], { status: 'rejected', note: reason, rejectedAt: new Date() })
+    // One marked paid can only come back if the host says it never arrived.
+    const w = await moveWithdrawal(req, req.params.id, ['requested', 'processing'], { status: 'rejected', note: reason, rejectedAt: new Date() }, { orMissing: true })
     await audit(req, `Rejected withdrawal ₹${w.amount} · ${reason}`, w._id)
     res.json({ withdrawal: wdRow(w, await whoMap([w.host])), balance: await hostBalance(w.host) })
   }),

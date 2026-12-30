@@ -263,7 +263,17 @@ async function runChecks(days) {
     Dispute.find({ status: 'open' }, { host: 1, reason: 1, createdAt: 1 }).sort({ createdAt: 1 }).limit(MAX_ITEMS).lean(),
     Payment.countDocuments({ status: 'failed', createdAt: { $gte: since } }),
     Payment.find({ status: 'created', method: { $exists: true, $ne: null }, createdAt: { $lt: new Date(now - 30 * 60_000), $gte: since } }, { user: 1, amount: 1, coins: 1, createdAt: 1 }).limit(MAX_ITEMS).lean(),
-    Withdrawal.find({ status: { $in: ['requested', 'processing'] }, createdAt: { $lt: new Date(now - 3 * DAY) } }, { host: 1, amount: 1, status: 1, createdAt: 1 }).limit(MAX_ITEMS).lean(),
+    // Late by the time the admin promised (3 days when none was given), or reported as not received.
+    Withdrawal.find(
+      {
+        $or: [
+          { status: { $in: ['requested', 'processing'] }, 'eta.by': { $exists: false }, createdAt: { $lt: new Date(now - 3 * DAY) } },
+          { status: 'processing', 'eta.by': { $lt: new Date(now) } },
+          { status: { $in: ['processing', 'paid'] }, 'receipt.status': 'not_received' },
+        ],
+      },
+      { host: 1, amount: 1, status: 1, createdAt: 1, receipt: 1, eta: 1 },
+    ).limit(MAX_ITEMS).lean(),
   ])
   const cPeople = await names([...disputes.map(d => d.host), ...waitingPays.map(p => p.user), ...slowPayouts.map(w => w.host)])
   const age = d => {
@@ -274,7 +284,7 @@ async function runChecks(days) {
     ...tickets.map(t => ({ id: sid(t._id), title: `Support: ${t.subject}`, sub: `${t.fromName || 'User'} · ${t.category}${t.ref?.label ? ` · ${t.ref.label}` : ''} · waiting ${age(t.createdAt)}`, at: t.createdAt, to: '/admin/support', old: now - new Date(t.createdAt) > 2 * DAY })),
     ...disputes.map(d => ({ id: sid(d._id), title: `Earning dispute · ${cPeople.get(sid(d.host))?.name || 'Host'}`, sub: `${d.reason} · waiting ${age(d.createdAt)}`, at: d.createdAt, to: '/admin/finance/disputes', old: now - new Date(d.createdAt) > 2 * DAY })),
     ...waitingPays.map(p => ({ id: sid(p._id), title: `Recharge not confirmed · ${cPeople.get(sid(p.user))?.name || 'User'}`, sub: `₹${p.amount} for ${p.coins} coins · started ${age(p.createdAt)} ago, still waiting for the gateway`, at: p.createdAt, to: `/admin/finance/transactions?q=${sid(p._id)}`, old: now - new Date(p.createdAt) > DAY })),
-    ...slowPayouts.map(w => ({ id: sid(w._id), title: `Payout waiting · ${cPeople.get(sid(w.host))?.name || 'Host'}`, sub: `₹${w.amount} · ${w.status} for ${age(w.createdAt)}`, at: w.createdAt, to: '/admin/finance/withdrawals', old: true })),
+    ...slowPayouts.map(w => ({ id: sid(w._id), title: `${w.receipt?.status === 'not_received' ? 'Payout not received' : 'Payout waiting'} · ${cPeople.get(sid(w.host))?.name || 'Host'}`, sub: `₹${w.amount} · ${w.status}${w.eta?.text ? ` · promised in ${w.eta.text}` : ''} · requested ${age(w.createdAt)} ago`, at: w.createdAt, to: '/admin/finance/withdrawals', old: true })),
   ]
 
   // Rule 7: each earning row adds up.

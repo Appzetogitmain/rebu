@@ -45,7 +45,8 @@ const withdrawalSchema = new Schema(
       label: String,
       holder: String,
       upi: String,
-      account: String,
+      account: String, // masked
+      accountFull: { type: String, select: false }, // finance only: kept even if the host deletes the saved account
       ifsc: String,
     },
     status: { type: String, enum: ['requested', 'processing', 'paid', 'rejected'], default: 'requested', index: true },
@@ -55,6 +56,11 @@ const withdrawalSchema = new Schema(
     approvedAt: Date,
     paidAt: Date,
     rejectedAt: Date,
+    // What the admin promised when approving, e.g. "2–3 hours".
+    eta: { text: String, by: Date },
+    // The host's answer once approved. Cleared when finance pays again; every answer stays in receiptLog.
+    receipt: { status: { type: String, enum: ['received', 'not_received'] }, note: String, at: Date },
+    receiptLog: [{ _id: false, status: String, note: String, at: Date }],
   },
   { timestamps: true },
 )

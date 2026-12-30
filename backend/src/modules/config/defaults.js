@@ -49,6 +49,16 @@ export const DEFAULT_CONFIG = {
     newUserCoins: 50, // bonus coins for every new account
     minLiveBalance: 50, // coins a user must hold to enter a host's live
   },
+  // Host withdrawal rules edited on the panel's Withdrawals page (₹ limits live in economy).
+  withdrawal: {
+    maxPerDay: 2, // requests a host can make per day (IST), 0 = no limit
+    terms: [
+      { id: 'min', text: 'The minimum withdrawal is {min}.', active: true },
+      { id: 'per-day', text: 'You can request up to {perDay} withdrawals a day.', active: true },
+      { id: 'own-account', text: 'The bank account or UPI ID must be in your own name.', active: true },
+      { id: 'on-hold', text: 'Earnings under review can’t be withdrawn until they’re cleared.', active: true },
+    ],
+  },
   coinPacks: [
     { id: 'p1', coins: 100, bonus: 0, price: 99, tag: '', active: true, firstRecharge: false },
     { id: 'p2', coins: 500, bonus: 50, price: 449, tag: 'Popular', active: true, firstRecharge: false },

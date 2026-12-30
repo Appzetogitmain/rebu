@@ -36,7 +36,7 @@ const BENEFITS = [
   {
     icon: Wallet,
     title: 'Fast withdrawals',
-    body: 'Withdraw to bank or UPI within 24–48 hours.',
+    body: 'Withdraw to your bank or UPI and track every payout.',
   },
 ];
 

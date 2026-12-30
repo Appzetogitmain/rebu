@@ -62,7 +62,10 @@ function InlineHeader({
   return (
     <View style={[styles.row, style]}>
       {back ? (
-        <BackButton onPress={onBack || (() => nav.goBack())} light={light} />
+        <BackButton
+          onPress={onBack || (() => nav.canGoBack() && nav.goBack())}
+          light={light}
+        />
       ) : null}
       <Titles
         title={title}
@@ -131,7 +134,12 @@ export function StackHeader({
       <View style={[styles.row, { marginTop: insets.top }]}>
         {showBack ? (
           <Animated.View style={anim.leftButtonStyle}>
-            <BackButton onPress={slot?.onBack || (() => navigation.goBack())} />
+            <BackButton
+              onPress={
+                slot?.onBack ||
+                (() => navigation.canGoBack() && navigation.goBack())
+              }
+            />
           </Animated.View>
         ) : null}
         <Animated.View style={[styles.titleBox, anim.titleStyle]}>

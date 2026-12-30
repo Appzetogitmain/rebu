@@ -20,6 +20,7 @@ import {
   SOURCES,
   daysAgo,
   inr,
+  isReversed,
   split,
   timeLabel,
 } from '../../data/economy';
@@ -35,10 +36,9 @@ import ListRow, { Card } from '../../components/ListRow';
 import { useSecureScreen } from '../../utils/secure';
 
 const RANGES = [
-  { key: 'today', label: 'Today', maxDays: 0 },
-  { key: 'week', label: '7 days', maxDays: 6 },
-  { key: 'month', label: '30 days', maxDays: 29 },
-  { key: 'all', label: 'All time', maxDays: Infinity },
+  { key: 'today', label: 'Today', match: d => d === 0 },
+  { key: 'yesterday', label: 'Yesterday', match: d => d === 1 },
+  { key: 'week', label: '7 Days', match: d => d <= 6 },
 ];
 const ICONS = {
   video: Video,
@@ -85,6 +85,7 @@ function WeekChart({ earnings }) {
       return { ago: 6 - i, label: WEEKDAYS[d.getDay()], net: 0 };
     });
     for (const e of earnings) {
+      if (isReversed(e)) continue; // refunded: not income
       const ago = daysAgo(e.ts);
       if (ago <= 6) out[6 - ago].net += split(e).net;
     }
@@ -143,14 +144,15 @@ export default function HostDashboardScreen({ navigation }) {
   const [reporting, setReporting] = useState(false);
   const [info, setInfo] = useState(false);
 
-  const maxDays = RANGES.find(r => r.key === range).maxDays;
+  const match = RANGES.find(r => r.key === range).match;
   const inRange = useMemo(
-    () => earnings.filter(e => daysAgo(e.ts) <= maxDays),
-    [earnings, maxDays],
+    () => earnings.filter(e => match(daysAgo(e.ts))),
+    [earnings, match],
   );
   const sum = useMemo(() => {
     const out = { gross: 0, commission: 0, agency: 0, net: 0, bySource: {} };
     for (const e of inRange) {
+      if (isReversed(e)) continue; // refunded: excluded, like the server summary
       const s = split(e);
       out.gross += s.gross;
       out.commission += s.commission;
@@ -374,10 +376,18 @@ export default function HostDashboardScreen({ navigation }) {
                         </Txt>
                       </View>
                       <View style={styles.itemRight}>
-                        <Txt variant="label" color={colors.success}>
+                        <Txt
+                          variant="label"
+                          color={
+                            isReversed(e) ? colors.textFaint : colors.success
+                          }
+                          style={isReversed(e) && styles.struck}
+                        >
                           +{inr(split(e).net)}
                         </Txt>
-                        {e.status === 'review' ? (
+                        {isReversed(e) ? (
+                          <Txt style={styles.reversed}>Refunded</Txt>
+                        ) : e.status === 'review' ? (
                           <Txt style={styles.review}>Under review</Txt>
                         ) : (
                           <Txt variant="tiny">{num(e.coins)} coins</Txt>
@@ -619,6 +629,8 @@ const styles = StyleSheet.create({
   itemAvatar: { width: 42, height: 42, borderRadius: 21 },
   itemRight: { alignItems: 'flex-end', gap: 2 },
   review: { fontFamily: fonts.bold, fontSize: 10.5, color: colors.warning },
+  reversed: { fontFamily: fonts.bold, fontSize: 10.5, color: colors.danger },
+  struck: { textDecorationLine: 'line-through' },
   reviewBox: {
     flexDirection: 'row',
     gap: 10,

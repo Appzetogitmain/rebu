@@ -445,7 +445,7 @@ const CONTENT = {
       ],
       [
         'When are withdrawals processed?',
-        'Withdrawals are processed within 24–48 hours to your bank account or UPI after admin approval.',
+        'The admin checks each request. Once it’s approved, the Withdraw screen shows when the money will reach your bank account or UPI.',
       ],
       [
         'Contact us',

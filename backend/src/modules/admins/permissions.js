@@ -66,6 +66,7 @@ export const STARTER_ROLES = [
 // Which page each app setting belongs to (PUT /api/admin/config/:key).
 export const CONFIG_PAGE = {
   economy: 'economy',
+  withdrawal: 'withdrawals',
   diamondsPerCoin: 'economy',
   coinPacks: 'coin_packs',
   gifts: 'gifts',

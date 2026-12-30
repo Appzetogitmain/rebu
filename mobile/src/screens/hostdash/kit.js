@@ -85,9 +85,8 @@ export const duration = secs => {
 
 export const RANGES = [
   { key: 'today', label: 'Today' },
-  { key: 'week', label: '7 days' },
-  { key: 'month', label: '30 days' },
-  { key: 'all', label: 'All' },
+  { key: 'yesterday', label: 'Yesterday' },
+  { key: 'week', label: '7 Days' },
 ];
 
 /** A dashboard page: header + pull-to-refresh scroll + loading / error states. */
@@ -138,29 +137,47 @@ export function Card({ title, children, style, right }) {
 }
 
 /** Grid of number tiles: items = [{ label, value, sub, tone }] */
+/** Soft tints, cycled over the tiles so a grid reads light and vibrant. */
+export const TINTS = [
+  { bg: '#FCE8EF', border: '#F6CFDE', ink: '#C2185B' }, // raspberry
+  { bg: '#E6F4EA', border: '#CDE8D6', ink: '#1E7A46' }, // green
+  { bg: '#EAF1FD', border: '#D4E2FA', ink: '#2456B8' }, // blue
+  { bg: '#FFF4E0', border: '#FBE4BC', ink: '#A96A00' }, // amber
+  { bg: '#F0EAFB', border: '#E0D5F5', ink: '#5B2A86' }, // violet
+  { bg: '#E6F6F7', border: '#CCEAEC', ink: '#10717A' }, // teal
+];
+
 export function Stats({ items, cols = 2 }) {
   return (
     <View style={styles.grid}>
-      {items.map(s => (
-        <View
-          key={s.label}
-          style={[styles.tile, { width: cols === 3 ? '31.5%' : '48.5%' }]}
-        >
-          <Txt style={styles.tileLabel}>{s.label}</Txt>
-          <Txt
+      {items.map((s, i) => {
+        const t = TINTS[(s.tint ?? i) % TINTS.length];
+        return (
+          <View
+            key={s.label}
             style={[
-              styles.tileValue,
-              s.tone === 'good' && styles.good,
-              s.tone === 'bad' && styles.bad,
+              styles.tile,
+              { width: cols === 3 ? '31.5%' : '48.5%' },
+              { backgroundColor: t.bg, borderColor: t.border },
             ]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
           >
-            {s.value}
-          </Txt>
-          {s.sub ? <Txt style={styles.tileSub}>{s.sub}</Txt> : null}
-        </View>
-      ))}
+            <Txt style={styles.tileLabel}>{s.label}</Txt>
+            <Txt
+              style={[
+                styles.tileValue,
+                { color: t.ink },
+                s.tone === 'good' && styles.good,
+                s.tone === 'bad' && styles.bad,
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {s.value}
+            </Txt>
+            {s.sub ? <Txt style={styles.tileSub}>{s.sub}</Txt> : null}
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -331,9 +348,9 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   tileLabel: {
-    fontFamily: fonts.medium,
+    fontFamily: fonts.semibold,
     fontSize: 12,
-    color: colors.textMuted,
+    color: colors.ink,
   },
   tileValue: {
     fontFamily: fonts.extrabold,

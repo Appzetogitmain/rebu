@@ -69,7 +69,8 @@ export const HOST_RULE_PAGES = [
     title: 'Withdrawal Rules',
     body: `• Add a bank account or UPI ID in your own name.
 • You can withdraw your available balance once it reaches the minimum shown on the Withdraw screen.
-• Withdrawals are checked and paid within 24–48 hours after approval. A small fee may apply.
+• The REBU team checks every request. Once it’s approved, the Withdraw screen shows when to expect the money. A small fee may apply.
+• When it arrives, tap “Payment received”. If it doesn’t, tap “Not received” and the team will check.
 • Earnings under review are held and can’t be withdrawn until they’re cleared.`,
   },
   {

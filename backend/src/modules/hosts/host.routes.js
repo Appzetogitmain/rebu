@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { ah, paged, paging, parse } from '../../core/http.js'
 import { ApiError, badRequest, conflict, forbidden, notFound } from '../../core/errors.js'
 import { requireHost } from '../../core/auth.js'
-import { toAdmins } from '../../core/realtime.js'
+import { toAdmins, toUser } from '../../core/realtime.js'
 import { User, hostCategoryOf } from '../users/user.model.js'
 import { hostTargetRoutes } from './targets.js'
 import { dashRoutes } from './dashboard.routes.js'
@@ -467,7 +467,8 @@ const withdrawalOut = w => ({
   transferFeePct: w.transferFeePct ?? 0,
   fee: w.fee,
   net: w.net,
-  method: w.method,
+  // Picked by hand: a new document also holds the full account number.
+  method: { methodId: w.method?.methodId, kind: w.method?.kind, label: w.method?.label, holder: w.method?.holder, upi: w.method?.upi, account: w.method?.account, ifsc: w.method?.ifsc },
   status: w.status,
   utr: w.utr,
   note: w.note,
@@ -475,7 +476,36 @@ const withdrawalOut = w => ({
   ts: new Date(w.createdAt).getTime(),
   paidAt: w.paidAt,
   rejectedAt: w.rejectedAt,
+  approvedAt: w.approvedAt,
+  eta: w.eta?.text ? { text: w.eta.text, by: w.eta.by } : null,
+  receipt: w.receipt?.status ? { status: w.receipt.status, note: w.receipt.note || '', at: w.receipt.at } : null,
+  canConfirm: canConfirm(w),
 })
+
+/** Approved with a promised time (older withdrawals aren't asked about) and not yet confirmed as received. */
+const canConfirm = w => ['processing', 'paid'].includes(w.status) && !!w.eta?.text && w.receipt?.status !== 'received'
+
+/** Today's (IST) requests; rejected ones don't count. */
+async function withdrawnToday(hostId, session) {
+  const [t] = await Withdrawal.aggregate([
+    { $match: { host: oid(hostId), status: { $ne: 'rejected' }, createdAt: { $gte: istDayStart(0) } } },
+    { $group: { _id: null, sum: { $sum: '$amount' }, count: { $sum: 1 } } },
+  ]).session(session || null)
+  return { sum: t?.sum || 0, count: t?.count || 0 }
+}
+
+async function withdrawLimits(hostId) {
+  const { economy, withdrawal } = getConfig()
+  const t = await withdrawnToday(hostId)
+  return {
+    minWithdraw: economy.minWithdraw,
+    maxPerDay: withdrawal.maxPerDay,
+    usedToday: t.count,
+    leftToday: withdrawal.maxPerDay ? Math.max(0, withdrawal.maxPerDay - t.count) : null, // null = no limit
+    maxAmountPerDay: economy.maxWithdrawPerDay,
+    amountLeftToday: round2(Math.max(0, economy.maxWithdrawPerDay - t.sum)),
+  }
+}
 
 hostRoutes.post(
   '/withdrawals',
@@ -485,7 +515,7 @@ hostRoutes.post(
       req.body,
     )
     const amount = round2(raw)
-    const { economy } = getConfig()
+    const { economy, withdrawal: rules } = getConfig()
     if (amount < economy.minWithdraw) throw badRequest(`The minimum withdrawal is ₹${economy.minWithdraw}.`)
     const m = await PayoutMethod.findOne({ _id: methodId, host: req.user._id })
     if (!m) throw notFound('Payout account')
@@ -497,11 +527,10 @@ hostRoutes.post(
       await User.updateOne({ _id: hostId }, { $currentDate: { updatedAt: true } }, { session: s, timestamps: false })
       const bal = await hostBalance(hostId)
       if (amount > bal.available) throw badRequest('Amount is more than your available balance.', { available: bal.available })
-      const [t] = await Withdrawal.aggregate([
-        { $match: { host: oid(hostId), status: { $ne: 'rejected' }, createdAt: { $gte: istDayStart(0) } } },
-        { $group: { _id: null, sum: { $sum: '$amount' } } },
-      ]).session(s)
-      const today = t?.sum || 0
+      const { sum: today, count } = await withdrawnToday(hostId, s)
+      if (rules.maxPerDay && count >= rules.maxPerDay) {
+        throw badRequest(`You can make up to ${rules.maxPerDay} withdrawal${rules.maxPerDay === 1 ? '' : 's'} a day. Try again tomorrow.`)
+      }
       if (today + amount > economy.maxWithdrawPerDay) {
         throw badRequest(`You can withdraw up to ₹${economy.maxWithdrawPerDay} a day.`, { left: round2(Math.max(0, economy.maxWithdrawPerDay - today)) })
       }
@@ -523,7 +552,7 @@ hostRoutes.post(
             transferFeePct,
             fee,
             net,
-            method: { methodId: m._id, kind: m.kind, label: m.label, holder: m.holder, upi: m.upi, account: maskAccount(m.account), ifsc: m.ifsc },
+            method: { methodId: m._id, kind: m.kind, label: m.label, holder: m.holder, upi: m.upi, account: maskAccount(m.account), accountFull: m.account, ifsc: m.ifsc },
           },
         ],
         { session: s },
@@ -531,7 +560,50 @@ hostRoutes.post(
       return doc
     })
     toAdmins('withdrawal:new', { id: String(w._id) })
-    res.status(201).json({ withdrawal: withdrawalOut(w), balance: await hostBalance(hostId) })
+    res.status(201).json({ withdrawal: withdrawalOut(w), balance: await hostBalance(hostId), limits: await withdrawLimits(hostId) })
+  }),
+)
+
+// "Did the money arrive?" Received closes the withdrawal; not received goes back to finance.
+hostRoutes.post(
+  '/withdrawals/:id/receipt',
+  ah(async (req, res) => {
+    const { received, note } = parse(z.object({ received: z.boolean(), note: z.string().trim().max(300).default('') }), req.body)
+    if (!mongoose.isValidObjectId(req.params.id)) throw notFound('Withdrawal')
+    const mine = { _id: req.params.id, host: req.user._id }
+    const now = new Date()
+    const receipt = { status: received ? 'received' : 'not_received', note, at: now }
+    const open = {
+      ...mine,
+      status: { $in: ['processing', 'paid'] },
+      'eta.text': { $exists: true },
+      'receipt.status': received ? { $ne: 'received' } : { $exists: false },
+    }
+    const w = await Withdrawal.findOneAndUpdate(
+      open,
+      // Received is the proof of payment, so it also settles one finance never marked paid.
+      [
+        {
+          $set: {
+            receipt: { $literal: receipt },
+            receiptLog: { $concatArrays: [{ $ifNull: ['$receiptLog', []] }, [{ $literal: receipt }]] },
+            ...(received ? { status: 'paid', paidAt: { $ifNull: ['$paidAt', now] } } : {}),
+            updatedAt: now,
+          },
+        },
+      ],
+      { returnDocument: 'after', updatePipeline: true },
+    ).lean()
+    if (!w) {
+      const cur = await Withdrawal.findOne(mine).lean()
+      if (!cur) throw notFound('Withdrawal')
+      if (cur.receipt?.status === 'received') throw conflict('You already confirmed this payment.')
+      if (cur.receipt?.status) throw conflict('You already reported this. The team is checking it.')
+      throw conflict('This withdrawal isn’t waiting for your confirmation.')
+    }
+    toAdmins('withdrawal:receipt', { id: String(w._id), status: receipt.status })
+    toUser(req.user._id, 'withdrawal:update', { id: String(w._id), status: w.status })
+    res.json({ withdrawal: withdrawalOut(w), balance: await hostBalance(req.user._id) })
   }),
 )
 
@@ -540,11 +612,12 @@ hostRoutes.get(
   ah(async (req, res) => {
     const p = paging(req.query)
     const q = { host: req.user._id }
-    const [items, total, balance] = await Promise.all([
+    const [items, total, balance, limits] = await Promise.all([
       Withdrawal.find(q).sort({ createdAt: -1 }).skip(p.skip).limit(p.limit).lean(),
       Withdrawal.countDocuments(q),
       hostBalance(req.user._id),
+      withdrawLimits(req.user._id),
     ])
-    res.json({ balance, ...paged(items.map(withdrawalOut), total, p) })
+    res.json({ balance, limits, ...paged(items.map(withdrawalOut), total, p) })
   }),
 )

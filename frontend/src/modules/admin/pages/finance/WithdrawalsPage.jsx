@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { ArrowRight, Banknote, Check, CircleCheck, Clock, Download, Hourglass, Landmark, Send, Smartphone, TriangleAlert, X } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { Banknote, Check, CircleCheck, Clock, Download, Eye, Hourglass, Landmark, Send, Smartphone, TriangleAlert, X } from 'lucide-react'
 import { useStore } from '../../hooks/useStore'
 import { useToast } from '../../hooks/useToast'
 import { serverTable, useAdminEvent, useApi, usePaging } from '../../hooks/useApi'
@@ -25,10 +25,21 @@ import {
   Tabs,
   Who,
 } from '../../components/ui'
+import WithdrawalRules from './WithdrawalRules'
 import { ago, dateTime, exportCsv, inr, label, ms, num, pct } from '../../utils/format'
 
 const DAY = 86400000
-const STATUSES = ['requested', 'processing', 'paid', 'rejected']
+const STATUSES = ['requested', 'processing', 'not_received', 'paid', 'rejected']
+
+const missing = w => ['processing', 'paid'].includes(w.status) && w.receipt?.status === 'not_received'
+
+/** What the host answered in the app. */
+function Receipt({ w }) {
+  if (w.receipt?.status === 'received') return <Badge tone="success">Received</Badge>
+  if (w.receipt?.status === 'not_received') return <Badge tone="danger">Not received</Badge>
+  if (w.eta?.text && ['processing', 'paid'].includes(w.status)) return <Badge tone="warning">Waiting for host</Badge>
+  return <span className="a-muted">—</span>
+}
 
 function hours(ms) {
   const h = ms / 3600000
@@ -66,6 +77,63 @@ function TimelineItem({ on, title, sub }) {
   )
 }
 
+const etaText = (from, to, unit) => `${from === to ? to : `${from}–${to}`} ${to === 1 ? unit.slice(0, -1) : unit}`
+
+/** Approving always needs the time the host is told to expect the money in. */
+function ApproveModal({ title, message, busy, onClose, onSave }) {
+  const [from, setFrom] = useState('2')
+  const [to, setTo] = useState('3')
+  const [unit, setUnit] = useState('hours')
+  const a = Number(from)
+  const b = Number(to)
+  const whole = n => Number.isInteger(n) && n >= 1 && n <= 999
+  const error = !whole(a) || !whole(b) ? 'Enter whole numbers from 1 to 999' : b < a ? 'The second number must be the same or higher' : null
+  return (
+    <Modal
+      open
+      title={title}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" icon={Check} disabled={!!error || busy} onClick={() => onSave({ from: a, to: b, unit })}>
+            Approve
+          </Button>
+        </>
+      }
+    >
+      <div className="a-stack">
+        <p className="a-muted">{message}</p>
+        <div className="a-grid c3">
+          <Field label="From">
+            <Input type="number" min={1} value={from} onChange={e => setFrom(e.target.value)} autoFocus />
+          </Field>
+          <Field label="To">
+            <Input type="number" min={1} value={to} onChange={e => setTo(e.target.value)} />
+          </Field>
+          <Field label="Unit">
+            <Select
+              value={unit}
+              onChange={e => setUnit(e.target.value)}
+              options={[
+                { value: 'hours', label: 'Hours' },
+                { value: 'days', label: 'Days' },
+              ]}
+            />
+          </Field>
+        </div>
+        {error ? (
+          <span className="a-danger a-small">{error}</span>
+        ) : (
+          <p className="a-small">
+            The host sees: <b className="a-strong">Approved by admin · expected in {etaText(a, b, unit)}</b>
+          </p>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
 function PaidModal({ w, onClose, onSave }) {
   const [utr, setUtr] = useState('')
   const clean = utr.trim().toUpperCase()
@@ -100,7 +168,11 @@ export default function WithdrawalsPage() {
   const { db, refreshCounts } = useStore()
   const toast = useToast()
   const [now] = useState(() => Date.now())
-  const [tab, setTab] = useState('requested')
+  const [params] = useSearchParams()
+  const [view, setView] = useState('requests') // requests | rules
+  const [tab, setTab] = useState(() => (STATUSES.includes(params.get('tab')) ? params.get('tab') : 'requested'))
+  const [bulk, setBulk] = useState(null) // { ids, clear } waiting for a payout time
+  const [account, setAccount] = useState(null) // { id, account } once revealed
   const [q, setQ] = useState('')
   const [kind, setKind] = useState('all')
   const [openId, setOpenId] = useState(null)
@@ -131,6 +203,12 @@ export default function WithdrawalsPage() {
   const hostRes = useApi(w?.hostId ? `/admin/hosts/${w.hostId}` : null)
   const host = hostRes.data?.host || null
 
+  useAdminEvent('withdrawal:receipt', () => {
+    res.reload()
+    paidRes.reload()
+    detail.reload()
+  })
+
   const refresh = () => {
     res.reload()
     paidRes.reload()
@@ -154,21 +232,30 @@ export default function WithdrawalsPage() {
     }
   }
 
-  const approveMany = ids =>
+  const approveMany = (ids, eta) =>
     run(
-      () => api.post('/admin/finance/withdrawals/bulk-approve', { ids }),
+      () => api.post('/admin/finance/withdrawals/bulk-approve', { ids, eta }),
       r => `${r.approved} withdrawal${r.approved === 1 ? '' : 's'} approved · moved to processing${r.skipped ? ` · ${r.skipped} skipped` : ''}`,
     )
 
-  const approve = () => run(() => api.post(`/admin/finance/withdrawals/${w.id}/approve`), () => 'Withdrawal approved · moved to processing')
+  const approve = eta =>
+    run(
+      () => api.post(`/admin/finance/withdrawals/${w.id}/approve`, { eta }),
+      r => `Approved · ${w.hostName} was told ${r.withdrawal.eta.text}`,
+    )
 
-  // The API only pays from processing, so a requested one is approved first.
+  const reveal = async () => {
+    try {
+      const r = await api.post(`/admin/finance/withdrawals/${w.id}/account`)
+      setAccount({ id: w.id, account: r.account })
+    } catch (e) {
+      toast(errorText(e), 'error')
+    }
+  }
+
   const markPaid = utr =>
     run(
-      async () => {
-        if (w.status === 'requested') await api.post(`/admin/finance/withdrawals/${w.id}/approve`)
-        return api.post(`/admin/finance/withdrawals/${w.id}/paid`, { utr })
-      },
+      () => api.post(`/admin/finance/withdrawals/${w.id}/paid`, { utr }),
       () => `${inr(w.net)} marked paid to ${w.hostName}`,
     )
 
@@ -216,10 +303,22 @@ export default function WithdrawalsPage() {
       ),
     },
     { key: 'status', label: 'Status', render: x => <Status value={x.status} /> },
+    {
+      key: 'receipt',
+      label: 'Host confirmation',
+      render: x => (
+        <span>
+          <Receipt w={x} />
+          {x.eta?.text ? <span className="a-small a-muted a-nowrap" style={{ display: 'block' }}>Told: {x.eta.text}</span> : null}
+        </span>
+      ),
+    },
   ]
 
   const flags = w
     ? [
+        missing(w) && `The host says this payment didn’t arrive${w.receipt.note ? `: “${w.receipt.note}”` : '.'}`,
+        w.status === 'processing' && w.eta?.by && ms(w.eta.by) < now && `The promised time (${w.eta.text}) has passed.`,
         !nameOk(w) && `Account holder “${w.method.holder}” doesn’t match the host’s name “${host?.name ?? w.hostName}”.`,
         w.amount < economy.minWithdraw && `Below the ${inr(economy.minWithdraw)} minimum.`,
         w.amount > economy.maxWithdrawPerDay && `Above the ${inr(economy.maxWithdrawPerDay)} daily limit.`,
@@ -228,13 +327,13 @@ export default function WithdrawalsPage() {
       ].filter(Boolean)
     : []
 
-  const open = w && (w.status === 'requested' || w.status === 'processing')
+  const open = w && (w.status === 'requested' || w.status === 'processing' || missing(w))
 
   return (
     <div className="a-stack" style={{ gap: 20 }}>
       <PageHeader
         title="Withdrawals"
-        subtitle="Host payout queue. Approve, pay out and record the UTR, or reject and return the money to the host."
+        subtitle="Host payout requests. Approve with a time, or reject and return the money. The host then confirms if it arrived."
         actions={
           <Button
             icon={Download}
@@ -257,6 +356,9 @@ export default function WithdrawalsPage() {
                 { label: 'Name matches', value: x => (nameOk(x) ? 'yes' : 'no') },
                 { label: 'Requested', value: x => new Date(x.ts).toISOString() },
                 { label: 'Status', value: x => x.status },
+                { label: 'Time given', value: x => x.eta?.text },
+                { label: 'Host confirmation', value: x => x.receipt?.status },
+                { label: 'Host note', value: x => x.receipt?.note },
                 { label: 'UTR', value: x => x.utr },
                 { label: 'Note', value: x => x.note },
                 { label: 'Handled by', value: x => x.handledBy },
@@ -268,6 +370,18 @@ export default function WithdrawalsPage() {
         }
       />
 
+      <Tabs
+        value={view}
+        onChange={setView}
+        tabs={[
+          { value: 'requests', label: 'Requests' },
+          { value: 'rules', label: 'Rules & terms' },
+        ]}
+      />
+      {view === 'rules' ? (
+        <WithdrawalRules />
+      ) : (
+        <>
       <div className="a-grid c4">
         <Stat label="Waiting for approval" value={inr(tot('requested').amount)} sub={`${num(tot('requested').count)} requests`} icon={Hourglass} />
         <Stat label="Processing" value={inr(tot('processing').amount)} sub={`${num(tot('processing').count)} approved, not yet paid`} icon={Send} />
@@ -279,24 +393,6 @@ export default function WithdrawalsPage() {
           icon={Clock}
         />
       </div>
-
-      <Card
-        title="Payout rules"
-        subtitle="What hosts see in the app when they withdraw"
-        actions={
-          <Link to="/admin/monetization/economy" className="a-row a-small a-strong" style={{ gap: 6, color: 'var(--brand)' }}>
-            Edit <ArrowRight size={14} />
-          </Link>
-        }
-      >
-        <div className="a-grid c5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
-          <RuleItem title="Minimum withdrawal" value={inr(economy.minWithdraw)} />
-          <RuleItem title="TDS" value={pct(economy.tdsPct ?? 0)} />
-          <RuleItem title="Transfer fee" value={pct(economy.transferFeePct ?? economy.withdrawFee ?? 0)} />
-          <RuleItem title="Payout time" value={economy.payoutTime} />
-          <RuleItem title="Max per day" value={inr(economy.maxWithdrawPerDay)} />
-        </div>
-      </Card>
 
       <div>
         <Tabs
@@ -326,14 +422,12 @@ export default function WithdrawalsPage() {
                 variant="primary"
                 icon={Check}
                 disabled={busy}
-                onClick={async () => {
-                  if (await approveMany(ids)) clear()
-                }}
+                onClick={() => setBulk({ ids, clear })}
               >
                 Approve
               </Button>
             )}
-            empty={<Empty title={`No ${tab} withdrawals`} text={q || kind !== 'all' ? 'Nothing matches these filters.' : 'The queue is clear.'} />}
+            empty={<Empty title={`No ${label(tab).toLowerCase()} withdrawals`} text={q || kind !== 'all' ? 'Nothing matches these filters.' : 'The queue is clear.'} />}
             toolbar={
               <>
                 <SearchInput value={q} onChange={setQ} placeholder="ID, host, account, UTR" />
@@ -351,6 +445,8 @@ export default function WithdrawalsPage() {
           />
         </Card>
       </div>
+        </>
+      )}
 
       <Drawer
         open={!!w}
@@ -360,16 +456,17 @@ export default function WithdrawalsPage() {
           open ? (
             <>
               <Button variant="soft-danger" icon={X} disabled={busy} onClick={() => setModal('reject')}>
-                Reject
+                {missing(w) ? 'Return money to host' : 'Reject'}
               </Button>
               {w.status === 'requested' ? (
-                <Button icon={Check} disabled={busy} onClick={() => setModal('approve')}>
+                <Button variant="primary" icon={Check} disabled={busy} onClick={() => setModal('approve')}>
                   Approve
                 </Button>
-              ) : null}
-              <Button variant="primary" icon={CircleCheck} disabled={busy} onClick={() => setModal('paid')}>
-                Mark as paid
-              </Button>
+              ) : (
+                <Button variant="primary" icon={CircleCheck} disabled={busy} onClick={() => setModal('paid')}>
+                  {missing(w) ? 'Paid again' : 'Mark as paid'}
+                </Button>
+              )}
             </>
           ) : null
         }
@@ -411,13 +508,20 @@ export default function WithdrawalsPage() {
                   <TimelineItem
                     on={w.status !== 'requested'}
                     title="Approved"
-                    sub={w.status === 'requested' ? 'Waiting for finance' : w.approvedAt ? dateTime(w.approvedAt) : w.handledBy}
+                    sub={w.status === 'requested' ? 'Waiting for finance' : [w.approvedAt && dateTime(w.approvedAt), w.eta?.text && `host told ${w.eta.text}`].filter(Boolean).join(' · ') || w.handledBy}
                   />
                   <TimelineItem
                     on={w.status === 'paid'}
                     title="Paid"
-                    sub={w.status === 'paid' ? [w.paidAt && dateTime(w.paidAt), w.utr].filter(Boolean).join(' · ') : `Expected within ${economy.payoutTime}`}
+                    sub={w.status === 'paid' ? [w.paidAt && dateTime(w.paidAt), w.utr].filter(Boolean).join(' · ') : `Expected within ${w.eta?.text || economy.payoutTime}`}
                   />
+                  {w.eta?.text && w.status !== 'requested' ? (
+                    <TimelineItem
+                      on={!!w.receipt?.status}
+                      title={w.receipt?.status === 'received' ? 'Host received it' : w.receipt?.status ? 'Host says not received' : 'Waiting for the host to confirm'}
+                      sub={w.receipt?.at ? [dateTime(w.receipt.at), w.receipt.note].filter(Boolean).join(' · ') : null}
+                    />
+                  ) : null}
                 </>
               )}
             </div>
@@ -465,8 +569,13 @@ export default function WithdrawalsPage() {
                 <>
                   <dt>Account</dt>
                   <dd className="a-mono">
-                    {w.method.account || '—'}
-                    {w.method.ifsc ? ` · ${w.method.ifsc}` : ''}
+                    {(account?.id === w.id && account.account) || w.method.account || '—'}
+                    {w.method.ifsc ? ` · ${w.method.ifsc}` : ''}{' '}
+                    {account?.id === w.id ? null : (
+                      <Button size="sm" icon={Eye} onClick={reveal}>
+                        Show full number
+                      </Button>
+                    )}
                   </dd>
                 </>
               )}
@@ -503,22 +612,38 @@ export default function WithdrawalsPage() {
           }}
         />
       ) : null}
-      <Confirm
-        open={modal === 'approve' && !!w}
-        title="Approve withdrawal?"
-        message={w ? `${inr(w.net)} to ${w.hostName} moves to processing. Mark it paid once the transfer is done.` : ''}
-        confirmLabel="Approve"
-        onClose={() => setModal(null)}
-        onConfirm={() => {
-          setModal(null)
-          approve()
-        }}
-      />
+      {modal === 'approve' && w ? (
+        <ApproveModal
+          title="Approve withdrawal"
+          message={`${inr(w.net)} to ${w.hostName}. When should the host expect the money?`}
+          busy={busy}
+          onClose={() => setModal(null)}
+          onSave={eta => {
+            setModal(null)
+            approve(eta)
+          }}
+        />
+      ) : null}
+      {bulk ? (
+        <ApproveModal
+          title={`Approve ${bulk.ids.length} withdrawal${bulk.ids.length === 1 ? '' : 's'}`}
+          message="Every selected host is told the same time."
+          busy={busy}
+          onClose={() => setBulk(null)}
+          onSave={async eta => {
+            const { ids, clear } = bulk
+            setBulk(null)
+            if (await approveMany(ids, eta)) clear()
+          }}
+        />
+      ) : null}
       <Confirm
         open={modal === 'reject' && !!w}
-        title="Reject withdrawal?"
+        title={w && missing(w) ? 'Return the money?' : 'Reject withdrawal?'}
         message={
-          w && balance
+          w && missing(w)
+            ? `Check with your bank that the transfer really failed first. ${inr(w.amount)} goes back to ${w.hostName}’s balance and can be withdrawn again.`
+            : w && balance
             ? `${inr(w.amount)} goes back to ${w.hostName}’s available balance (${inr(balance.available)} → ${inr(balance.available + w.amount)}). The host sees the reason in the app.`
             : 'The host sees the reason in the app.'
         }
@@ -532,15 +657,6 @@ export default function WithdrawalsPage() {
           reject(reason)
         }}
       />
-    </div>
-  )
-}
-
-function RuleItem({ title, value }) {
-  return (
-    <div>
-      <div className="a-small a-muted">{title}</div>
-      <div className="a-strong">{value}</div>
     </div>
   )
 }

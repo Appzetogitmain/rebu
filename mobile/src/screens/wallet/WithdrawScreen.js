@@ -1,7 +1,8 @@
 // Host withdrawals: payout accounts (in the verified name), amount, fee,
 // confirmation and the history of payouts with their status.
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   CircleCheck,
   Clock3,
@@ -23,11 +24,12 @@ import Button from '../../components/Button';
 import Chip from '../../components/Chip';
 import Sheet from '../../components/Sheet';
 import { Card } from '../../components/ListRow';
+import WithdrawalStatus from '../../components/WithdrawalStatus';
 import { useSecureScreen } from '../../utils/secure';
 
 const STATUS = {
   requested: { label: 'Requested', color: colors.warning, icon: Clock3 },
-  processing: { label: 'Processing', color: colors.secondary, icon: Loader },
+  processing: { label: 'Approved', color: colors.secondary, icon: Loader },
   paid: { label: 'Paid', color: colors.success, icon: CircleCheck },
   rejected: { label: 'Rejected', color: colors.danger, icon: Clock3 },
 };
@@ -122,11 +124,27 @@ export default function WithdrawScreen({ navigation }) {
     hostApp,
     balance,
     withdrawals,
+    withdrawLimits,
+    refreshHostMoney,
     payoutMethods,
     addPayoutMethod,
     removePayoutMethod,
     requestWithdrawal,
   } = useApp();
+  // Updates that came while the phone was asleep.
+  useFocusEffect(
+    useCallback(() => {
+      refreshHostMoney();
+    }, [refreshHostMoney]),
+  );
+  const terms = config?.withdrawal?.terms || [];
+  // The limit follows live settings; how many are used comes from the server.
+  const maxPerDay =
+    config?.withdrawal?.maxPerDay ?? withdrawLimits?.maxPerDay ?? 0;
+  const left =
+    maxPerDay && withdrawLimits
+      ? Math.max(0, maxPerDay - withdrawLimits.usedToday)
+      : null; // null = no limit
   const available = Math.floor(balance.available);
   const [amount, setAmount] = useState(String(available));
   const [methodId, setMethodId] = useState(payoutMethods[0]?.id || null);
@@ -149,7 +167,8 @@ export default function WithdrawScreen({ navigation }) {
       : n && n < ECONOMY.minWithdraw
       ? `Minimum withdrawal is ${inr(ECONOMY.minWithdraw)}`
       : null;
-  const valid = n >= ECONOMY.minWithdraw && n <= available && !!method;
+  const valid =
+    n >= ECONOMY.minWithdraw && n <= available && !!method && left !== 0;
 
   const saveAccount = async m => {
     try {
@@ -177,8 +196,9 @@ export default function WithdrawScreen({ navigation }) {
             center
             style={styles.doneSub}
           >
-            {inr(done.net)} will reach {done.method.label} within{' '}
-            {ECONOMY.payoutTime}. Track it under Payout history.
+            Your request for {inr(done.net)} to {done.method.label} was sent to
+            the admin. Once it’s approved, you’ll see when to expect the money
+            under Payout history.
           </Txt>
         </View>
         <View style={styles.pad}>
@@ -196,7 +216,11 @@ export default function WithdrawScreen({ navigation }) {
         <View style={styles.pad}>
           <Button
             title={
-              method ? `Withdraw ${inr(net)}` : 'Add a payout account first'
+              left === 0
+                ? 'Daily limit reached'
+                : method
+                ? `Withdraw ${inr(net)}`
+                : 'Add a payout account first'
             }
             disabled={!valid}
             onPress={() => setConfirm(true)}
@@ -312,9 +336,38 @@ export default function WithdrawScreen({ navigation }) {
           </View>
         </Card>
         <Txt variant="tiny" style={styles.note}>
-          Minimum {inr(ECONOMY.minWithdraw)}. Paid within {ECONOMY.payoutTime}.
-          Earnings under review can’t be withdrawn until they’re cleared.
+          Minimum {inr(ECONOMY.minWithdraw)}. Usually paid within{' '}
+          {ECONOMY.payoutTime}.
         </Txt>
+        {left !== null ? (
+          <Txt
+            variant="label"
+            style={styles.note}
+            color={left ? colors.ink : colors.danger}
+          >
+            {left
+              ? `${left} of ${maxPerDay} withdrawals left today`
+              : `You’ve used all ${maxPerDay} withdrawals for today. Try again tomorrow.`}
+          </Txt>
+        ) : null}
+
+        {terms.length ? (
+          <>
+            <Txt variant="h3" style={styles.h}>
+              Terms & conditions
+            </Txt>
+            <Card>
+              {terms.map(t => (
+                <View key={t.id} style={styles.term}>
+                  <Txt variant="small">•</Txt>
+                  <Txt variant="small" style={styles.flex}>
+                    {t.text}
+                  </Txt>
+                </View>
+              ))}
+            </Card>
+          </>
+        ) : null}
 
         {/* History */}
         <Txt variant="h3" style={styles.h}>
@@ -348,6 +401,7 @@ export default function WithdrawScreen({ navigation }) {
                           )}`
                         : `Fee ${inr(w.fee)}`}
                     </Txt>
+                    <WithdrawalStatus withdrawal={w} />
                   </View>
                   <View
                     style={[
@@ -500,7 +554,8 @@ const styles = StyleSheet.create({
   },
   note: { marginTop: 8 },
   empty: { padding: 20 },
-  hist: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
+  term: { flexDirection: 'row', gap: 8, paddingVertical: 3 },
+  hist: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 14 },
   divider: { borderBottomWidth: 1, borderBottomColor: colors.border },
   status: {
     flexDirection: 'row',

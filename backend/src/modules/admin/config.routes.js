@@ -42,6 +42,16 @@ const economy = z
   .refine(e => e.tdsPct + e.transferFeePct <= 90, { message: 'TDS + Transfer fee together cannot exceed 90%', path: ['transferFeePct'] })
   .transform(e => ({ ...e, withdrawFee: Math.round((e.tdsPct + e.transferFeePct) * 100) / 100 }))
 
+const withdrawal = z
+  .object({
+    maxPerDay: z.number().int().min(0).max(100), // 0 = no limit
+    terms: z
+      .array(z.object({ id: z.string().trim().regex(/^[a-z0-9_-]{1,40}$/i), text: str(500).min(2), active: z.boolean() }).strict())
+      .max(30)
+      .refine(unique('id'), 'Term ids must be unique'),
+  })
+  .strict()
+
 const coinPacks = z
   .array(
     z.object({
@@ -232,7 +242,7 @@ const settings = z
   .strict()
   .refine(s => s.otp.resendSecs < s.otp.expirySecs, { message: 'Resend wait must be shorter than expiry', path: ['otp', 'resendSecs'] })
 
-const SCHEMAS = { economy, coinPacks, gifts, hostCategories, hostLevels, senderTiers, rateTiers, vipTiers, royalClub, storeItems, tasks, families, diamondsPerCoin, settings }
+const SCHEMAS = { economy, withdrawal, coinPacks, gifts, hostCategories, hostLevels, senderTiers, rateTiers, vipTiers, royalClub, storeItems, tasks, families, diamondsPerCoin, settings }
 
 // ── Diff summary for the audit log ───────────────────────────────────────
 const keyOf = x => (x && typeof x === 'object' ? x.id ?? x.key ?? x.level : undefined)

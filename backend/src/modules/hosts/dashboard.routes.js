@@ -169,11 +169,19 @@ dashRoutes.get(
           $group: {
             _id: null,
             all: { $sum: 1 },
-            answered: { $sum: { $cond: [{ $gt: ['$duration', 0] }, 1, 0] } },
-            missed: { $sum: { $cond: [{ $in: ['$status', ['missed', 'declined']] }, 1, 0] } },
+            // A call counts as answered the moment it connected, even if it lasted
+            // under a second (that minute is still billed).
+            answered: { $sum: { $cond: [{ $ne: [{ $ifNull: ['$connectedAt', null] }, null] }, 1, 0] } },
+            // Every ring the host did not take: they missed it, declined it, or the
+            // caller gave up first ('cancelled').
+            missed: { $sum: { $cond: [{ $in: ['$status', ['missed', 'declined', 'cancelled']] }, 1, 0] } },
             seconds: { $sum: '$duration' },
-            minutes: { $sum: '$minutes' },
-            earnings: { $sum: '$hostNet' },
+            // Money and paid minutes follow the ledger: a refunded call was reversed
+            // (its Earning rows are 'reversed'), so it pays the host nothing.
+            minutes: { $sum: { $cond: ['$refunded', 0, '$minutes'] } },
+            earnings: { $sum: { $cond: ['$refunded', 0, '$hostNet'] } },
+            refunded: { $sum: { $cond: ['$refunded', 1, 0] } },
+            refundedAmount: { $sum: { $cond: ['$refunded', '$hostNet', 0] } },
             ratingSum: { $sum: { $ifNull: ['$rating', 0] } },
             rated: { $sum: { $cond: [{ $gt: ['$rating', 0] }, 1, 0] } },
           },
@@ -195,17 +203,20 @@ dashRoutes.get(
         talkSeconds: s.seconds || 0,
         avgSeconds: s.answered ? Math.round(s.seconds / s.answered) : 0,
         earnings: r2(s.earnings),
+        refunded: s.refunded || 0,
+        refundedAmount: r2(s.refundedAmount),
         rating: s.rated ? r2(s.ratingSum / s.rated) : null,
       },
       ...paged(
         items.map(c => ({
           id: String(c._id),
           caller: c.caller ? { id: String(c.caller._id), name: c.caller.name || 'User', photo: c.caller.photos?.[0] || null } : { name: 'User' },
-          status: c.duration > 0 ? 'answered' : ['missed', 'declined'].includes(c.status) ? c.status : c.status,
+          status: c.refunded ? 'refunded' : c.connectedAt ? 'answered' : c.status,
+          refunded: !!c.refunded,
           duration: c.duration || 0,
-          minutes: c.minutes || 0,
+          minutes: c.refunded ? 0 : c.minutes || 0,
           rate: c.rate,
-          earnings: r2(c.hostNet),
+          earnings: c.refunded ? 0 : r2(c.hostNet),
           gifts: c.giftCoins || 0,
           rating: c.rating || null,
           at: c.createdAt,

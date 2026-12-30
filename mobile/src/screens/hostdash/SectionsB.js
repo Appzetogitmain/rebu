@@ -1,5 +1,5 @@
 // Host Dashboard sections 6–10: wallet, transactions, withdrawals, agency, ranking & rewards.
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
 import {
   Landmark,
@@ -10,9 +10,11 @@ import {
 } from 'lucide-react-native';
 import { colors, fonts, radius } from '../../theme';
 import { post } from '../../api/client';
+import { useSocketEvent } from '../../api/socket';
 import Txt from '../../components/Txt';
 import Button from '../../components/Button';
 import Sheet from '../../components/Sheet';
+import WithdrawalStatus from '../../components/WithdrawalStatus';
 import {
   Card,
   Empty,
@@ -394,7 +396,7 @@ const WD_TABS = [
 ];
 const WD_LABEL = {
   requested: 'Pending',
-  processing: 'Approved · being paid',
+  processing: 'Approved',
   paid: 'Paid',
   rejected: 'Rejected',
 };
@@ -410,6 +412,22 @@ export function DashWithdrawalsScreen({ navigation }) {
   const methods = useDash('/host/payout-methods');
   const list = usePaged('/host/withdrawals');
   const [tab, setTab] = useState('all');
+  const reload = () => {
+    wallet.reload();
+    methods.reload();
+    list.reload();
+  };
+  useSocketEvent('withdrawal:update', reload);
+  // Coming back from the Withdraw screen (the first focus is the initial load).
+  const latest = useRef(reload);
+  latest.current = reload;
+  useEffect(() => {
+    let first = true;
+    return navigation.addListener('focus', () => {
+      if (!first) latest.current();
+      first = false;
+    });
+  }, [navigation]);
   const w = wallet.data;
   const items = list.items.filter(x =>
     tab === 'all'
@@ -504,7 +522,7 @@ export function DashWithdrawalsScreen({ navigation }) {
                 {x.paidAt ? ` · paid ${dateOnly(x.paidAt)}` : ''}
                 {x.utr ? ` · UTR ${x.utr}` : ''}
               </Txt>
-              {x.note ? <Txt style={kit.muted}>Note: {x.note}</Txt> : null}
+              <WithdrawalStatus withdrawal={x} onChanged={reload} />
             </View>
           ))
         ) : (

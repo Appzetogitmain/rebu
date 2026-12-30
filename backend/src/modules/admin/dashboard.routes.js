@@ -151,7 +151,8 @@ badgesAdmin.get(
     const [pendingApplications, pendingEdits, withdrawalsRequested, openReports, openDisputes, openTickets, liveNow] = await Promise.all([
       when('applications', HostApplication.countDocuments({ status: 'pending' })),
       when('applications', HostProfileEdit.countDocuments({ status: 'pending' })),
-      when('withdrawals', Withdrawal.countDocuments({ status: 'requested' })),
+      // New requests, plus payouts the host says never arrived.
+      when('withdrawals', Withdrawal.countDocuments({ $or: [{ status: 'requested' }, { status: { $in: ['processing', 'paid'] }, 'receipt.status': 'not_received' }] })),
       when('reports', Report.countDocuments({ status: 'open' })),
       when('disputes', Dispute.countDocuments({ status: 'open' })),
       when('support', SupportTicket.countDocuments({ status: 'open' })),

@@ -106,7 +106,10 @@ export default function ProfileSetupScreen({ navigation, route }) {
     <Screen edges={['top', 'bottom']} avoidKeyboard>
       <Header
         back
-        onBack={() => (step ? setStep(step - 1) : navigation.goBack())}
+        onBack={() => {
+          if (step) setStep(step - 1);
+          else if (navigation.canGoBack()) navigation.goBack();
+        }}
       />
       <View style={styles.progress}>
         {STEPS.map((s, i) => (
