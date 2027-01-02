@@ -55,7 +55,7 @@ const HOW = [
   },
 ];
 
-// The team's recruitment WhatsApp (admin: App settings → Hosts). Candidates
+// The team's recruitment WhatsApp (admin: Host app settings → Host applications). Candidates
 // message it, get the registration form, and the team activates them.
 const recruitNumber = config =>
   String(config?.settings?.hostApply?.whatsapp || '').replace(/\D/g, '');
@@ -173,8 +173,8 @@ export default function BecomeHostScreen({ navigation }) {
           <View style={{ flex: 1 }}>
             <Txt variant="label">Requirements</Txt>
             <Txt variant="small">
-              {womenOnly(config) ? 'Women only · ' : ''}18+, verified profile
-              photo, and government ID for withdrawals.
+              {womenOnly(config) ? 'Women only · ' : 'Any gender · '}18+, verified
+              profile photo, and government ID for withdrawals.
             </Txt>
           </View>
         </Card>

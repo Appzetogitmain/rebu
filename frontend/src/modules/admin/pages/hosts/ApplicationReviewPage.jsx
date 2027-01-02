@@ -296,8 +296,16 @@ function Review({ d, reload }) {
               <dd>{app.name}</dd>
               <dt>Phone</dt>
               <dd>{app.phone || '—'}</dd>
+              <dt>REBU account</dt>
+              <dd>
+                {app.user ? (
+                  <Link to={`/admin/users/${app.user}`}>Open account</Link>
+                ) : (
+                  <Badge tone="warning">None yet — created when you approve</Badge>
+                )}
+              </dd>
               <dt>Gender</dt>
-              <dd>{app.gender}</dd>
+              <dd>{app.gender === 'Other' ? 'Not defined' : app.gender}</dd>
               <dt>Date of birth</dt>
               <dd>
                 {app.dob ? date(app.dob) : '—'} · <span className={app.age < minAge ? 'a-danger' : app.age < 19 ? 'a-warning' : ''}>{app.age ?? '—'} yrs</span>

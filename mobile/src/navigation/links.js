@@ -10,6 +10,7 @@ export function linkTarget(link, isHost) {
     case 'host':
       if (id === 'earnings') return [isHost ? 'HostDashboard' : 'HostStatus'];
       if (id === 'withdrawals') return [isHost ? 'Withdraw' : 'HostStatus'];
+      if (id === 'kyc') return [isHost ? 'HostKyc' : 'HostStatus'];
       if (id === 'status') return ['HostStatus'];
       return [isHost ? 'HostCenter' : 'HostStatus'];
     case 'moment':

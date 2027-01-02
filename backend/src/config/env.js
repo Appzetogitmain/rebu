@@ -24,6 +24,9 @@ export const env = {
   publicUrl: (process.env.PUBLIC_URL || '').replace(/\/$/, ''),
   corsOrigins: (process.env.CORS_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean),
   otpProvider: process.env.OTP_PROVIDER || 'mock',
+  // Code requests allowed per IP per 10 minutes. Only the end-to-end suites
+  // raise it: they sign a couple of dozen numbers in on one address.
+  otpSendLimit: Number(process.env.OTP_SEND_LIMIT || 5),
   demoPhone: process.env.DEMO_PHONE || '',
   demoOtp: process.env.DEMO_OTP || '',
   razorpay: {

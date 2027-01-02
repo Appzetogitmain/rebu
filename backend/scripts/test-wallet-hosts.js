@@ -29,6 +29,17 @@ async function call(method, path, token, body) {
 async function login(phone, code) {
   const s = await call('POST', '/auth/otp/send', null, { phone })
   const v = await call('POST', '/auth/otp/verify', null, { phone, code: code || s.body.devCode })
+  // A number REBU has never seen gets no account from OTP alone any more — it
+  // picks User or Host first. These tests all want ordinary users.
+  if (v.body?.stage === 'choose') {
+    const r = await call('POST', '/signup/user', v.body.signupToken, {
+      name: 'Test User',
+      gender: 'Male',
+      dob: '2000-01-01',
+      photos: ['https://example.com/photo.jpg'],
+    })
+    return r.body
+  }
   return v.body
 }
 
@@ -121,6 +132,9 @@ r = await call('GET', '/hosts/notanid', T)
 ok(r.status === 404, 'bad id → 404')
 
 // ---- Apply as host ----------------------------------------------------------
+// "Women only" lives on the host settings page; this flips it for the gender tests.
+const admCfg = (await call('POST', '/auth/admin/login', null, { email: 'admin@rebu.app', password: 'admin123' })).body.token
+const putSettings = patch => call('PUT', '/admin/config/settings/host', admCfg, { value: { hostApply: patch } })
 const ap = await login(APPLICANT)
 const A = ap.token
 r = await call('GET', '/host/me', A)
@@ -148,13 +162,26 @@ ok(r.status === 400, 'unknown id type → 400')
 r = await call('POST', '/host/application', A, { ...good, photos: [] })
 ok(r.status === 400, 'no photos → 400')
 
-// Hosting is women-only by default: the form's gender and the profile must both be Female.
+// Hosting is open to every gender: female, male, or not defined ('Other').
+// "Women only" is an admin switch that is off by default; with it on, the
+// form's gender and the profile must both be Female.
+const applicantId = ap.user.id
+for (const gender of ['Male', 'Other']) {
+  r = await call('POST', '/host/application', A, { ...good, gender })
+  ok(r.status === 201 && r.body.application.gender === gender, `${gender} applicant is accepted`, r.body)
+  await HostApplication.deleteMany({ user: applicantId })
+}
+await putSettings({ womenOnly: true })
 r = await call('POST', '/host/application', A, { ...good, gender: 'Male' })
-ok(r.status === 403 && r.body.error?.code === 'women_only', 'male applicant → 403 women_only', r.body)
+ok(r.status === 403 && r.body.error?.code === 'women_only', 'with Women only on: male applicant → 403', r.body)
 await User.updateOne({ phone: APPLICANT }, { $set: { gender: 'Male' } })
 r = await call('POST', '/host/application', A, good)
-ok(r.status === 403 && r.body.error?.code === 'women_only', 'profile says male → 403 even if the form says Female', r.body)
+ok(r.status === 403 && r.body.error?.code === 'women_only', 'with Women only on: profile says male → 403 even if the form says Female', r.body)
 await User.updateOne({ phone: APPLICANT }, { $set: { gender: null } })
+await putSettings({ womenOnly: false })
+r = await call('POST', '/host/application', A, { ...good, gender: 'Male' })
+ok(r.status === 201, 'switched off again: male applicant is accepted', r.body)
+await HostApplication.deleteMany({ user: applicantId })
 
 // Flags: contact in bio, suspended agency, borderline age.
 const borderline = new Date(Date.now() - 18.5 * 365.25 * 864e5).toISOString().slice(0, 10)
@@ -184,6 +211,89 @@ r = await call('GET', '/host/application', A)
 ok(r.body.application.status === 'approved' && r.body.isHost, 'application approved')
 r = await call('POST', '/host/application', A, good)
 ok(r.status === 409, 'already a host → 409')
+
+// ---- Signing up: User or Host, straight after OTP ---------------------------
+// A number REBU has never seen gets no account from /auth/otp/verify any more.
+// It gets a signup token and picks a side: joining as a user creates the
+// account at once; applying as a host creates nothing at all until an admin
+// approves it.
+console.log('\n  sign-up: choosing User or Host')
+const verify = async phone => {
+  const send = await call('POST', '/auth/otp/send', null, { phone })
+  return call('POST', '/auth/otp/verify', null, { phone, code: send.body.devCode })
+}
+const USERP = '9123400011'
+const HOSTP = '9123400012'
+for (const phone of [USERP, HOSTP]) {
+  await User.deleteOne({ phone })
+  await HostApplication.deleteMany({ phone })
+}
+
+// --- joining as a user
+r = await verify(USERP)
+ok(r.body.stage === 'choose' && !!r.body.signupToken && !r.body.token, 'new number → choose a side, no account, no login', r.body)
+const S1 = r.body.signupToken
+ok((await User.findOne({ phone: USERP })) === null, '…and nothing is written to the database yet')
+r = await call('GET', '/signup', S1)
+ok(r.status === 200 && r.body.phone === USERP && typeof r.body.hostApplications === 'boolean' && r.body.rules.womenOnly === false, 'signup rules: the number, and hosting open to every gender', r.body)
+r = await call('GET', '/me', S1)
+ok(r.status === 401, 'a signup token opens nothing else')
+const profile = { name: 'Riya User', gender: 'Other', dob: '2000-06-06', photos: ['https://i.pravatar.cc/800?img=31'] }
+r = await call('POST', '/signup/user', S1, { ...profile, dob: '2015-01-01' })
+ok(r.status === 400, 'under 18 → 400')
+r = await call('POST', '/signup/user', S1, profile)
+ok(r.status === 201 && !!r.body.token && r.body.user.profileDone && r.body.user.gender === 'Other', 'joining as a user creates the account and signs in', r.body)
+r = await call('GET', '/me', r.body.token)
+ok(r.status === 200 && r.body.user.phone === USERP, '…and that token works')
+r = await verify(USERP)
+ok(r.body.stage === 'app' && !!r.body.token, 'that number now signs straight in')
+r = await call('POST', '/signup/user', S1, profile)
+ok(r.status === 409 && r.body.error.code === 'already_registered', 'signing up twice → 409')
+
+// --- applying as a host
+r = await verify(HOSTP)
+ok(r.body.stage === 'choose' && !!r.body.signupToken, 'second new number → choose a side')
+const S2 = r.body.signupToken
+r = await call('POST', '/signup/host', S2, { ...good, gender: 'Male', agencyCode: null })
+ok(r.status === 201 && r.body.application.status === 'pending', 'a man applies as a host at sign-up', r.body)
+const sApp = await HostApplication.findOne({ phone: HOSTP })
+ok(sApp && sApp.user === null && sApp.source === 'signup' && sApp.phone === HOSTP, '…the application holds the number and no account', sApp)
+ok((await User.findOne({ phone: HOSTP })) === null, '…and STILL no account exists')
+r = await call('POST', '/signup/host', S2, { ...good, agencyCode: null })
+ok(r.status === 409 && r.body.error.code === 'pending_application', 'a second application for that number → 409')
+r = await call('POST', '/signup/user', S2, profile)
+ok(r.status === 409, 'and she can’t quietly join as a user while it waits')
+r = await verify(HOSTP)
+ok(r.body.stage === 'host_review' && !r.body.token && r.body.application.status === 'pending', 'signing in again shows the review, never the app', r.body)
+
+// --- the approval is what creates the account
+await approveApplication(sApp, 'Test Admin')
+const newHost = await User.findOne({ phone: HOSTP })
+ok(newHost?.host?.approved && newHost.host.level === 1 && newHost.profileDone && newHost.name === good.name, 'approving creates the account, as an active level-1 host', newHost?.host)
+ok(String((await HostApplication.findById(sApp._id)).user) === String(newHost._id), '…and the application is joined to it')
+r = await verify(HOSTP)
+ok(r.body.stage === 'app' && !!r.body.token, 'now she signs in')
+r = await call('GET', '/host/me', r.body.token)
+ok(r.status === 200 && r.body.level === 1, '…straight into the host center')
+
+// --- a refused application, and withdrawing one
+const GONEP = '9123400013'
+await User.deleteOne({ phone: GONEP })
+await HostApplication.deleteMany({ phone: GONEP })
+r = await verify(GONEP)
+const S3 = r.body.signupToken
+await call('POST', '/signup/host', S3, { ...good, agencyCode: null })
+const gApp = await HostApplication.findOne({ phone: GONEP })
+await rejectApplication(gApp, ['Photos are not clear'], 'Test Admin')
+r = await verify(GONEP)
+ok(r.body.stage === 'choose' && r.body.application?.status === 'rejected' && r.body.application.reasons[0] === 'Photos are not clear', 'a refused applicant is offered both doors, with the reasons', r.body)
+r = await call('POST', '/signup/host', r.body.signupToken, { ...good, agencyCode: null })
+ok(r.status === 201, 'she can apply again after a rejection')
+r = await call('DELETE', '/signup/host', S3)
+ok(r.status === 200, 'or withdraw it')
+r = await call('POST', '/signup/user', S3, profile)
+ok(r.status === 201 && !!r.body.token, '…and join as a user instead')
+ok((await User.findOne({ phone: GONEP }))?.host?.approved !== true, '…as a plain user, not a host')
 
 // ---- Host center ------------------------------------------------------------
 r = await call('GET', '/host/me', A)
@@ -235,23 +345,47 @@ ok(r.status === 409, 'second report → 409')
 r = await call('GET', '/host/me', A)
 ok(r.body.balance.onHold === chatE.net, `reported earning on hold (₹${r.body.balance.onHold})`)
 
-// ---- Payout methods ---------------------------------------------------------
-r = await call('POST', '/host/payout-methods', A, { kind: 'upi', upi: 'bad upi' })
-ok(r.status === 400, 'invalid UPI → 400')
-r = await call('POST', '/host/payout-methods', A, { kind: 'bank', account: '1234', ifsc: 'HDFC0001234' })
+// ---- KYC and payout accounts ------------------------------------------------
+// She no longer saves accounts herself: she sends her Aadhaar and bank details,
+// an admin verifies them, and the verified account becomes her payout account.
+const adm0 = (await call('POST', '/auth/admin/login', null, { email: 'admin@rebu.app', password: 'admin123' })).body.token
+const kycIn = {
+  aadhaarName: 'Kavya Sharma',
+  aadhaarNumber: '234567890124',
+  aadhaarFront: 'https://example.com/front.jpg',
+  aadhaarBack: 'https://example.com/back.jpg',
+  holder: 'Kavya Sharma',
+  account: '123456789012',
+  ifsc: 'hdfc0001234',
+  upi: 'kavya@okhdfc',
+}
+r = await call('POST', '/host/payout-methods', A, { kind: 'upi', upi: 'kavya@okhdfc' })
+ok(r.status === 404, 'a host can’t save her own payout account any more')
+r = await call('POST', '/host/kyc', A, { ...kycIn, aadhaarNumber: '12345' })
+ok(r.status === 400, 'Aadhaar that isn’t 12 digits → 400')
+r = await call('POST', '/host/kyc', A, { ...kycIn, account: '1234' })
 ok(r.status === 400, 'short account → 400')
-r = await call('POST', '/host/payout-methods', A, { kind: 'bank', account: '123456789012', ifsc: 'HDFC1001234' })
+r = await call('POST', '/host/kyc', A, { ...kycIn, ifsc: 'HDFC1001234' })
 ok(r.status === 400, 'bad IFSC → 400')
-r = await call('POST', '/host/payout-methods', A, { kind: 'upi', upi: 'kavya@okhdfc' })
-ok(r.status === 201 && r.body.method.holder === 'Kavya Sharma', 'add UPI (holder = verified name)')
-const upiId = r.body.method.id
-r = await call('POST', '/host/payout-methods', A, { kind: 'bank', account: '123456789012', ifsc: 'hdfc0001234' })
-ok(r.status === 201 && r.body.method.account === '••9012' && r.body.method.ifsc === 'HDFC0001234', 'add bank (masked)', r.body)
-const bankId = r.body.method.id
-r = await call('POST', '/host/payout-methods', A, { kind: 'upi', upi: 'kavya@okhdfc' })
-ok(r.status === 409, 'duplicate method → 409')
+r = await call('POST', '/host/kyc', A, { ...kycIn, upi: 'bad upi' })
+ok(r.status === 400, 'invalid UPI → 400')
+r = await call('POST', '/host/kyc', A, kycIn)
+ok(r.status === 201 && r.body.kyc.status === 'pending' && r.body.kyc.bank.last4 === '9012', 'send KYC → pending', r.body)
+r = await call('POST', '/host/withdrawals', A, { amount: 600, methodId: '000000000000000000000000' })
+ok(r.status === 400 && r.body.error?.code === 'kyc_required', 'no withdrawal until KYC is verified')
+r = await call('POST', `/admin/kyc/${kavya._id}/verify`, adm0, {})
+ok(r.status === 200 && r.body.kyc.status === 'verified', 'admin verifies it', r.body)
 r = await call('GET', '/host/payout-methods', A)
-ok(r.body.items.length === 2 && !JSON.stringify(r.body).includes('123456789012'), 'GET payout methods never leaks full account')
+ok(
+  r.body.items.length === 2 && r.body.kyc.status === 'verified' && !JSON.stringify(r.body).includes('123456789012'),
+  'verified accounts appear, full account number never leaves the server',
+  r.body,
+)
+const upiId = r.body.items.find(m => m.kind === 'upi').id
+const bankId = r.body.items.find(m => m.kind === 'bank').id
+ok(r.body.items.find(m => m.kind === 'bank').account === '••9012', 'bank account is masked and the IFSC was upper-cased')
+r = await call('DELETE', `/host/payout-methods/${upiId}`, A)
+ok(r.status === 404, 'she can’t delete a verified account')
 
 // ---- Withdrawals ------------------------------------------------------------
 const bal0 = (await call('GET', '/host/withdrawals', A)).body.balance
@@ -337,10 +471,6 @@ r = await call('GET', '/host/withdrawals', A)
 ok(r.body.limits.leftToday === 1, 'the rejected one frees a daily slot', r.body.limits)
 r = await call('POST', `/host/withdrawals/${p1}/receipt`, T, { received: true })
 ok([403, 404].includes(r.status), 'someone else’s withdrawal → refused', r.status)
-r = await call('DELETE', `/host/payout-methods/${upiId}`, A)
-ok(r.status === 200, 'DELETE payout method')
-r = await call('DELETE', `/host/payout-methods/${upiId}`, A)
-ok(r.status === 404, 'DELETE again → 404')
 
 // ---- Agency -----------------------------------------------------------------
 r = await call('POST', '/host/agency', A, { code: 'STAR1048' })

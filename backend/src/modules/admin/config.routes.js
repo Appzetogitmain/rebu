@@ -8,7 +8,8 @@ import { CONFIG_PAGE } from '../admins/permissions.js'
 import { Admin } from '../admins/admin.model.js'
 import { audit } from '../audit/audit.model.js'
 import { getConfig, setConfig } from '../config/config.service.js'
-import { CONFIG_KEYS } from '../config/defaults.js'
+import { CONFIG_KEYS, SUPPORT_AUDIENCES, SUPPORT_ICONS } from '../config/defaults.js'
+import { SCOPE_PAGE, SETTINGS_SCOPE, SETTINGS_SCOPES, covers, deepMerge, leafPaths, mergeSupportRows, rowInScope } from '../config/settingsScope.js'
 import { ConfigEntry } from '../config/config.model.js'
 
 export const configAdmin = Router()
@@ -190,7 +191,50 @@ const families = z
   .object({ createCost: int0, joinReward: int0, maxMembers: z.number().int().min(2).max(10000), levelCoins: z.array(int0).min(1).max(20) })
   .strict()
 
+// ── Invite & refer ───────────────────────────────────────────────────────
+// earningPct comes out of the referred host's own share, so it is capped well
+// below the agency cut: the two stack on the same money.
+const referral = z
+  .object({
+    enabled: z.boolean(),
+    hostSignupBonus: z.number().min(0).max(100000),
+    earningPct: z.number().min(0).max(25),
+    minHostEarnings: z.number().min(0).max(1000000),
+    maxPerReferral: z.number().min(0).max(1000000),
+    earningDays: z.number().int().min(0).max(3650),
+  })
+  .strict()
+  .refine(r => r.maxPerReferral === 0 || r.maxPerReferral >= r.hostSignupBonus, {
+    message: 'The cap must be at least the signup bonus, or 0 for no cap',
+    path: ['maxPerReferral'],
+  })
+
 const diamondsPerCoin = z.number().int().min(1).max(100)
+
+// ── Help & support (both settings pages → Help & support) ────────────────
+// Complaint topics the app lists, and the FAQ. Both may be empty: the app then
+// hides that section rather than showing an empty card.
+const listId = z.string().trim().regex(/^[a-z0-9_-]{1,24}$/i)
+// `audience` decides which app shows the row, and which settings page owns it.
+const audience = z.enum(SUPPORT_AUDIENCES).default('both')
+const supportTopics = z
+  .array(z.object({ id: listId, title: str(40).min(1), sub: str(80).default(''), icon: z.enum(SUPPORT_ICONS).default('help'), active: z.boolean().default(true), audience }).strict())
+  .max(40)
+  .refine(unique('id'), 'Topic ids must be unique')
+const supportFaqs = z
+  .array(z.object({ id: listId, q: str(140).min(2), a: str(1200).min(2), active: z.boolean().default(true), audience }).strict())
+  .max(120)
+  .refine(unique('id'), 'FAQ ids must be unique')
+const supportSchema = z
+  .object({
+    email: z.union([z.literal(''), z.string().email()]),
+    whatsapp: str(20),
+    hours: str(60),
+    note: str(200).default(''),
+    topics: supportTopics.default([]),
+    faqs: supportFaqs.default([]),
+  })
+  .strict()
 
 const version = z.string().trim().regex(/^\d+\.\d+\.\d+$/, 'Use x.y.z')
 const settings = z
@@ -218,7 +262,7 @@ const settings = z
       .strict(),
     features: z.record(z.string(), z.boolean()),
     hostApply: z
-      .object({ minAge: z.number().int().min(18).max(99), womenOnly: z.boolean().default(true), liveWomenOnly: z.boolean().default(true), autoApprove: z.boolean(), requireSelfie: z.boolean(), requireId: z.boolean(), idTypes: z.array(str(40).min(1)).min(1), whatsapp: z.union([z.literal(''), z.string().trim().regex(/^\+?\d[\d\s-]{8,16}$/, 'A phone number with country code, e.g. +91 98765 43210')]).optional().default(''), editApproval: z.boolean().optional().default(true) })
+      .object({ minAge: z.number().int().min(18).max(99), womenOnly: z.boolean().default(false), womenOnlyMigrated: z.boolean().optional().default(true), liveWomenOnly: z.boolean().default(true), autoApprove: z.boolean(), requireSelfie: z.boolean(), requireId: z.boolean(), idTypes: z.array(str(40).min(1)).min(1), whatsapp: z.union([z.literal(''), z.string().trim().regex(/^\+?\d[\d\s-]{8,16}$/, 'A phone number with country code, e.g. +91 98765 43210')]).optional().default(''), editApproval: z.boolean().optional().default(true) })
       .strict(),
     moderation: z
       .object({
@@ -237,12 +281,12 @@ const settings = z
         maxCallsAtOnce: z.number().int().min(1).max(4).default(2),
       })
       .strict(),
-    support: z.object({ email: z.union([z.literal(''), z.string().email()]), whatsapp: str(20), hours: str(60) }).strict(),
+    support: supportSchema,
   })
   .strict()
   .refine(s => s.otp.resendSecs < s.otp.expirySecs, { message: 'Resend wait must be shorter than expiry', path: ['otp', 'resendSecs'] })
 
-const SCHEMAS = { economy, withdrawal, coinPacks, gifts, hostCategories, hostLevels, senderTiers, rateTiers, vipTiers, royalClub, storeItems, tasks, families, diamondsPerCoin, settings }
+const SCHEMAS = { economy, withdrawal, coinPacks, gifts, hostCategories, hostLevels, senderTiers, rateTiers, vipTiers, royalClub, storeItems, tasks, families, diamondsPerCoin, referral, settings }
 
 // ── Diff summary for the audit log ───────────────────────────────────────
 const keyOf = x => (x && typeof x === 'object' ? x.id ?? x.key ?? x.level : undefined)
@@ -275,6 +319,66 @@ configAdmin.get(
   ah(async (req, res) => {
     const meta = await ConfigEntry.find({}, { key: 1, updatedBy: 1, updatedAt: 1 }).lean()
     res.json({ config: getConfig(), meta: Object.fromEntries(meta.map(m => [m.key, { updatedBy: m.updatedBy, updatedAt: m.updatedAt }])) })
+  }),
+)
+
+// ── Scoped settings writes (the two App settings pages) ──────────────────
+// The panel has one settings page for the user app and platform, and one for
+// hosts. Both edit the single `settings` row, so each PUT names its scope and
+// may only touch that scope's fields (modules/config/settingsScope.js). The
+// patch is merged onto the live settings and the WHOLE result is validated, so
+// the stored document always satisfies the same schema as a full save.
+const SUPPORT_LISTS = ['topics', 'faqs']
+
+/** The paths a patch would write, rejected unless all sit inside the scope. */
+function outOfScope(patch, scope) {
+  const allowed = SETTINGS_SCOPE[scope]
+  return leafPaths(patch).filter(path => !covers(allowed, path))
+}
+
+/**
+ * Support rows arrive as just the rows for this page's audience, so merge them
+ * back over the live list instead of replacing it. A page may only send rows
+ * its own side shows: the host page can't create or retag a user-only topic.
+ */
+function applySupport(patch, live, scope) {
+  if (!patch.support) return patch
+  const support = { ...patch.support }
+  for (const list of SUPPORT_LISTS) {
+    const rows = support[list]
+    if (!Array.isArray(rows)) continue
+    const stray = rows.filter(r => !rowInScope(r, scope))
+    if (stray.length) {
+      throw forbidden(`Help & support ${list} on this page can only hold rows for ${scope === 'host' ? 'hosts' : 'users'}: check ${stray.map(r => r.id).join(', ')}`)
+    }
+    support[list] = mergeSupportRows(live.support?.[list], rows, scope)
+  }
+  return { ...patch, support }
+}
+
+configAdmin.put(
+  '/settings/:scope',
+  requireAdmin(Admin),
+  ah(async (req, res) => {
+    const { scope } = req.params
+    if (!SETTINGS_SCOPES.includes(scope)) throw notFound('Settings scope')
+    if (!req.admin.can(SCOPE_PAGE[scope])) throw forbidden()
+
+    const raw = req.body && typeof req.body === 'object' && !Array.isArray(req.body) && 'value' in req.body ? req.body.value : req.body
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw notFound('Settings patch')
+
+    const stray = outOfScope(raw, scope)
+    if (stray.length) throw forbidden(`These settings aren't editable on this page: ${stray.join(', ')}`)
+
+    const before = getConfig().settings
+    // Scope writes only ever PATCH, so two admins on the two pages can save at
+    // the same time without one dropping the other half of `features`.
+    const value = parse(settings, deepMerge(structuredClone(before), applySupport(raw, before, scope)))
+    const diff = diffSummary(before, value)
+    const saved = await setConfig('settings', value, req.admin.name)
+    await audit(req, `Updated ${scope} app settings: ${diff.text}`, 'settings', { scope, changes: diff.changes.slice(0, 50) })
+    toApps('config:update', { key: 'settings' })
+    res.json({ key: 'settings', scope, value: saved, changes: diff.changes })
   }),
 )
 

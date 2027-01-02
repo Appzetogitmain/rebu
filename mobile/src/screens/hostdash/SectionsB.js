@@ -1,8 +1,19 @@
 // Host Dashboard sections 6–10: wallet, transactions, withdrawals, agency, ranking & rewards.
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
 import {
+  Alert,
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
+import {
+  BadgeCheck,
+  ChevronRight,
   Landmark,
+  Lock,
+  ShieldAlert,
   Mail,
   MessageCircle,
   Phone,
@@ -42,38 +53,53 @@ const INCOME_LABELS = [
   ['bonus', 'Bonus income'],
 ];
 
+/** The purple balance bar. Tappable (onPress) it opens the full wallet. */
+function BalanceBar({ balance, onPress }) {
+  const inner = (
+    <>
+      <View style={kit.row}>
+        <Txt style={[styles.balanceLabel, kit.flex]}>Available balance</Txt>
+        {onPress ? <ChevronRight size={18} color={colors.white} /> : null}
+      </View>
+      <Txt style={styles.balanceValue}>{rupees(balance.available)}</Txt>
+      <View style={styles.balanceRow}>
+        <View style={kit.flex}>
+          <Txt style={styles.balanceLabel}>Total balance</Txt>
+          <Txt style={styles.balanceSmall}>{rupees(balance.total)}</Txt>
+        </View>
+        <View style={kit.flex}>
+          <Txt style={styles.balanceLabel}>Pending</Txt>
+          <Txt style={styles.balanceSmall}>{rupees(balance.pending)}</Txt>
+        </View>
+        <View style={kit.flex}>
+          <Txt style={styles.balanceLabel}>Withdrawn</Txt>
+          <Txt style={styles.balanceSmall}>{rupees(balance.withdrawn)}</Txt>
+        </View>
+      </View>
+    </>
+  );
+  if (!onPress) return <View style={styles.balance}>{inner}</View>;
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.balance, pressed && styles.pressed]}
+    >
+      {inner}
+    </Pressable>
+  );
+}
+
 // ---- 6. My Wallet ---------------------------------------------------------------------
-export function DashWalletScreen({ navigation }) {
+export function DashWalletScreen() {
   const res = useDash('/host/dash/wallet');
-  const [period, setPeriod] = useState('month');
+  const [period, setPeriod] = useState('today');
   const w = res.data;
   const p = w?.[period];
   return (
     <Page title="My Wallet" res={res}>
       {w ? (
         <>
-          <View style={styles.balance}>
-            <Txt style={styles.balanceLabel}>Available balance</Txt>
-            <Txt style={styles.balanceValue}>{rupees(w.balance.available)}</Txt>
-            <View style={styles.balanceRow}>
-              <View style={kit.flex}>
-                <Txt style={styles.balanceLabel}>Total balance</Txt>
-                <Txt style={styles.balanceSmall}>{rupees(w.balance.total)}</Txt>
-              </View>
-              <View style={kit.flex}>
-                <Txt style={styles.balanceLabel}>Pending</Txt>
-                <Txt style={styles.balanceSmall}>
-                  {rupees(w.balance.pending)}
-                </Txt>
-              </View>
-              <View style={kit.flex}>
-                <Txt style={styles.balanceLabel}>Withdrawn</Txt>
-                <Txt style={styles.balanceSmall}>
-                  {rupees(w.balance.withdrawn)}
-                </Txt>
-              </View>
-            </View>
-          </View>
+          <BalanceBar balance={w.balance} />
           <Txt style={kit.note}>
             Pending = earnings under review ({rupees(w.balance.onHold)}) +
             withdrawals being paid ({rupees(w.balance.pendingPayout)}).
@@ -97,9 +123,8 @@ export function DashWalletScreen({ navigation }) {
           <Tabs
             options={[
               { key: 'today', label: 'Today' },
-              { key: 'week', label: 'Week' },
-              { key: 'month', label: 'Month' },
-              { key: 'all', label: 'All time' },
+              { key: 'yesterday', label: 'Yesterday' },
+              { key: 'week', label: '7 Days' },
             ]}
             value={period}
             onChange={setPeriod}
@@ -118,73 +143,13 @@ export function DashWalletScreen({ navigation }) {
               <Txt style={kit.plus}>{rupees(p?.net)}</Txt>
             </View>
           </Card>
-          {w.rules ? <EarnRulesCard rules={w.rules} /> : null}
-          <Button
-            title="Withdraw money"
-            onPress={() => navigation.navigate('DashWithdrawals')}
-          />
-          <Button
-            title="Transaction history"
-            variant="outline"
-            onPress={() => navigation.navigate('DashTransactions')}
-          />
         </>
       ) : null}
     </Page>
   );
 }
 
-/** ₹ per coin: 0.48 → "₹0.48", 0.432 → "₹0.432" (keeps the third decimal only when it matters). */
-const perCoin = n => {
-  const v = Number(n) || 0;
-  return `₹${v.toFixed(Math.round(v * 1000) % 10 ? 3 : 2)}`;
-};
 const pct = n => `${Number.isInteger(Number(n)) ? n : Number(n).toFixed(1)}%`;
-
-/** How coins become rupees for this host (from the server, so her level, own commission and agency are included). */
-function EarnRulesCard({ rules }) {
-  const { coinInr, sources = [], perMinute = {}, agency } = rules;
-  const examples = [
-    ['video', 'Your video call'],
-    ['voice', 'Your audio call'],
-  ].filter(([k]) => perMinute[k]?.coins > 0);
-  return (
-    <Card title="How your earnings work">
-      <Txt style={kit.muted}>
-        Users pay you in coins. Every coin is worth {rupees(coinInr)}. REBU
-        keeps its commission
-        {agency
-          ? `, ${agency.name} gets ${agency.cutPct}% of your part`
-          : ''}{' '}
-        and the rest is yours.
-      </Txt>
-      <Line label="1 coin" value={rupees(coinInr)} strong />
-      <Txt style={styles.rulesHead}>What you get</Txt>
-      {sources.map(s => (
-        <Line
-          key={s.key}
-          label={`${s.label} · REBU ${pct(s.commissionPct)}`}
-          value={`${perCoin(s.perCoin)} / coin`}
-        />
-      ))}
-      {examples.map(([k, label], i) => (
-        <Line
-          key={k}
-          label={`${label} · ${count(perMinute[k].coins)} coins/min`}
-          value={`${rupees(perMinute[k].net)} / min`}
-          last={i === examples.length - 1}
-        />
-      ))}
-      <Txt style={kit.note}>
-        {rules.customCommission
-          ? 'REBU has set a special commission for you; it is already used above. '
-          : ''}
-        Bonuses from REBU have no commission. Tap any line in Transaction
-        history to see exactly how it was worked out.
-      </Txt>
-    </Card>
-  );
-}
 
 /** One transaction, worked out step by step. */
 function BreakdownSheet({ tx, onClose }) {
@@ -198,7 +163,9 @@ function BreakdownSheet({ tx, onClose }) {
         ? [
             `TDS (${pct(
               b.tdsPct ??
-                (b.amount ? Math.round(((b.tds || 0) / b.amount) * 1000) / 10 : 0),
+                (b.amount
+                  ? Math.round(((b.tds || 0) / b.amount) * 1000) / 10
+                  : 0),
             )})`,
             rupees(-(b.tds || 0)),
           ]
@@ -226,6 +193,7 @@ function BreakdownSheet({ tx, onClose }) {
     ];
   } else if (tx && b && b.coins > 0 && b.commission > 0) {
     lines = [
+      b.minutes ? ['Call length', `${count(b.minutes)} min`] : null,
       [
         `User paid ${count(b.coins)} coins`,
         `${count(b.coins)} × ${rupees(b.gross / b.coins)} = ${rupees(b.gross)}`,
@@ -245,8 +213,8 @@ function BreakdownSheet({ tx, onClose }) {
         tx.type === 'bonus'
           ? 'Bonus from REBU (no commission)'
           : b.net < 0
-          ? 'Deducted by REBU'
-          : 'Added by REBU',
+            ? 'Deducted by REBU'
+            : 'Added by REBU',
         rupees(b.net),
         true,
       ],
@@ -258,7 +226,12 @@ function BreakdownSheet({ tx, onClose }) {
       {tx ? (
         <View>
           <Txt style={kit.muted}>
-            {[tx.detail, dateTime(tx.at), `ID ${tx.txnId}`]
+            {[
+              tx.userCode ? `User ${tx.userCode}` : null,
+              tx.detail,
+              dateTime(tx.at),
+              `ID ${tx.txnId}`,
+            ]
               .filter(Boolean)
               .join(' · ')}
           </Txt>
@@ -288,13 +261,21 @@ function BreakdownSheet({ tx, onClose }) {
 // ---- 7. Transaction history ---------------------------------------------------------------
 const TX_FILTERS = [
   { key: 'all', label: 'All' },
-  { key: 'credit', label: 'Credit' },
-  { key: 'debit', label: 'Debit' },
-  { key: 'call', label: 'Calls' },
+  { key: 'voice', label: 'Audio Call' },
+  { key: 'video', label: 'Video Call' },
+  { key: 'live_gift', label: 'Live Streaming Gifts' },
   { key: 'gift', label: 'Gifts' },
-  { key: 'bonus', label: 'Bonus' },
-  { key: 'withdrawal', label: 'Payments' },
+  { key: 'chat', label: 'Message' },
 ];
+// What the summary above the list counts, per tab.
+const TX_SUMMARY = {
+  all: ['Earnings', null],
+  voice: ['Audio calls', 'minutes'],
+  video: ['Video calls', 'minutes'],
+  live_gift: ['Live gifts', null],
+  gift: ['Gifts', null],
+  chat: ['Messages', null],
+};
 const STATUS_TONE = {
   completed: colors.success,
   paid: colors.success,
@@ -304,6 +285,25 @@ const STATUS_TONE = {
   rejected: colors.danger,
   reversed: colors.danger,
 };
+
+/** "12 audio calls · 86 min · ₹1,240 earned" above the list. */
+function TxTotals({ filter, res }) {
+  const totals = res?.filter === filter ? res.totals : null;
+  if (!totals?.count) return null;
+  const [what, unit] = TX_SUMMARY[filter] || TX_SUMMARY.all;
+  return (
+    <Card>
+      <View style={kit.row}>
+        <Txt style={[kit.muted, kit.flex]}>
+          {count(totals.count)} {what.toLowerCase()}
+          {unit && totals.minutes ? ` · ${count(totals.minutes)} min` : ''}
+        </Txt>
+        <Txt style={kit.plus}>{rupees(totals.net)}</Txt>
+      </View>
+      <Txt style={kit.note}>Everything you earned here, all time.</Txt>
+    </Card>
+  );
+}
 
 export function DashTransactionsScreen() {
   const [filter, setFilter] = useState('all');
@@ -318,7 +318,11 @@ export function DashTransactionsScreen() {
         loading: list.loading && !list.items.length,
       }}
     >
-      <View style={styles.chips}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.chips}
+      >
         {TX_FILTERS.map(f => (
           <Pressable
             key={f.key}
@@ -332,7 +336,8 @@ export function DashTransactionsScreen() {
             </Txt>
           </Pressable>
         ))}
-      </View>
+      </ScrollView>
+      <TxTotals filter={filter} res={list.extra} />
       <Card>
         {list.items.length ? (
           list.items.map((t, i) => (
@@ -352,7 +357,16 @@ export function DashTransactionsScreen() {
                   {t.amount < 0 ? rupees(t.amount) : `+${rupees(t.amount)}`}
                 </Txt>
               </View>
-              {t.detail ? <Txt style={kit.muted}>{t.detail}</Txt> : null}
+              {t.userCode || t.detail ? (
+                <View style={kit.row}>
+                  {t.userCode ? (
+                    <Txt style={styles.userCode}>{t.userCode}</Txt>
+                  ) : null}
+                  {t.detail ? (
+                    <Txt style={[kit.muted, kit.flex]}>{t.detail}</Txt>
+                  ) : null}
+                </View>
+              ) : null}
               <View style={kit.row}>
                 <Txt style={[kit.muted, kit.flex]}>
                   {dateTime(t.at)} · ID {t.txnId}
@@ -393,6 +407,9 @@ const WD_TABS = [
   { key: 'pending', label: 'Pending' },
   { key: 'approved', label: 'Approved' },
   { key: 'rejected', label: 'Rejected' },
+  // Money REBU added or took off by hand. It isn't earned from a user, so the
+  // transaction history leaves it out and it is shown here instead.
+  { key: 'adjustments', label: 'Bonus & adjustments' },
 ];
 const WD_LABEL = {
   requested: 'Pending',
@@ -410,8 +427,11 @@ const WD_TONE = {
 export function DashWithdrawalsScreen({ navigation }) {
   const wallet = useDash('/host/dash/wallet');
   const methods = useDash('/host/payout-methods');
-  const list = usePaged('/host/withdrawals');
   const [tab, setTab] = useState('all');
+  const adjusting = tab === 'adjustments';
+  const list = usePaged(
+    adjusting ? '/host/withdrawals?kind=adjustments' : '/host/withdrawals',
+  );
   const reload = () => {
     wallet.reload();
     methods.reload();
@@ -429,34 +449,46 @@ export function DashWithdrawalsScreen({ navigation }) {
     });
   }, [navigation]);
   const w = wallet.data;
-  const items = list.items.filter(x =>
-    tab === 'all'
-      ? true
-      : tab === 'pending'
-      ? x.status === 'requested'
-      : tab === 'approved'
-      ? ['processing', 'paid'].includes(x.status)
-      : x.status === 'rejected',
-  );
+  const items = adjusting
+    ? list.items
+    : list.items.filter(x =>
+        tab === 'all'
+          ? true
+          : tab === 'pending'
+            ? x.status === 'requested'
+            : tab === 'approved'
+              ? ['processing', 'paid'].includes(x.status)
+              : x.status === 'rejected',
+      );
   const accounts = methods.data?.items || [];
+  const kycStatus = methods.data?.kyc?.status || 'none';
+  const kycReason = methods.data?.kyc?.reason || '';
   return (
     <Page title="Withdrawals" res={wallet}>
       {w ? (
         <>
-          <Stats
-            items={[
-              {
-                label: 'Available to withdraw',
-                value: rupees(w.balance.available),
-                tone: 'good',
-              },
-              { label: 'Minimum withdrawal', value: rupees(w.minWithdraw) },
-            ]}
+          <BalanceBar
+            balance={w.balance}
+            onPress={() => navigation.navigate('DashWallet')}
           />
+          <Txt style={kit.note}>
+            Tap the balance to see your full wallet. Minimum withdrawal{' '}
+            {rupees(w.minWithdraw)}.
+          </Txt>
           <Button
-            title="Withdraw money"
-            disabled={w.balance.available < w.minWithdraw}
-            onPress={() => navigation.navigate('Withdraw')}
+            title={
+              kycStatus === 'verified'
+                ? 'Withdraw money'
+                : 'Complete KYC to withdraw'
+            }
+            disabled={
+              kycStatus === 'verified' && w.balance.available < w.minWithdraw
+            }
+            onPress={() =>
+              navigation.navigate(
+                kycStatus === 'verified' ? 'Withdraw' : 'HostKyc',
+              )
+            }
           />
           {w.balance.available < w.minWithdraw ? (
             <Txt style={kit.note}>
@@ -465,28 +497,54 @@ export function DashWithdrawalsScreen({ navigation }) {
             </Txt>
           ) : null}
           <Card
-            title="Payment methods"
+            title="KYC & bank account"
             right={
-              <Pressable onPress={() => navigation.navigate('Withdraw')}>
-                <Txt style={styles.link}>Manage</Txt>
-              </Pressable>
+              kycStatus === 'verified' ? (
+                <View style={styles.verified}>
+                  <BadgeCheck size={14} color={colors.success} />
+                  <Txt style={styles.verifiedTxt}>Verified</Txt>
+                </View>
+              ) : kycStatus === 'pending' ? (
+                <Txt style={styles.waiting}>Being checked</Txt>
+              ) : null
             }
           >
-            {accounts.length ? (
-              accounts.map((m, i) => (
-                <Line
-                  key={m.id}
-                  label={m.kind === 'upi' ? 'UPI ID' : 'Bank account'}
-                  value={m.label || m.upi || m.account}
-                  last={i === accounts.length - 1}
+            {kycStatus === 'verified' ? (
+              <>
+                {accounts.map((m, i) => (
+                  <Line
+                    key={m.id}
+                    label={m.kind === 'upi' ? 'UPI ID' : 'Bank account'}
+                    value={m.label || m.upi || m.account}
+                    last={i === accounts.length - 1}
+                  />
+                ))}
+                <LinkRow
+                  icon={Lock}
+                  title="Only REBU can change this"
+                  subtitle="Tap to see your verified details"
+                  onPress={() => navigation.navigate('HostKyc')}
+                  last
                 />
-              ))
+              </>
             ) : (
               <LinkRow
-                icon={Landmark}
-                title="Add bank account or UPI ID"
-                subtitle="Needed before your first withdrawal"
-                onPress={() => navigation.navigate('Withdraw')}
+                icon={kycStatus === 'rejected' ? ShieldAlert : Landmark}
+                title={
+                  kycStatus === 'pending'
+                    ? 'Your documents are being checked'
+                    : kycStatus === 'rejected'
+                      ? 'Send your details again'
+                      : 'Complete KYC verification'
+                }
+                subtitle={
+                  kycStatus === 'pending'
+                    ? 'Usually done within a few hours'
+                    : kycStatus === 'rejected'
+                      ? kycReason || 'Tap to see what to fix'
+                      : 'Aadhaar and bank details — needed before your first withdrawal'
+                }
+                onPress={() => navigation.navigate('HostKyc')}
                 last
               />
             )}
@@ -494,40 +552,69 @@ export function DashWithdrawalsScreen({ navigation }) {
         </>
       ) : null}
       <Tabs options={WD_TABS} value={tab} onChange={setTab} />
-      <Card title="Withdrawal history">
+      <Card title={adjusting ? 'Bonus & adjustments' : 'Withdrawal history'}>
+        {adjusting ? (
+          <Txt style={kit.note}>
+            Money REBU added to or took off your balance by hand. It isn’t
+            earned from a user, so it isn’t in your transaction history.
+          </Txt>
+        ) : null}
         {items.length ? (
-          items.map((x, i) => (
-            <View
-              key={x.id}
-              style={[styles.tx, i < items.length - 1 && styles.border]}
-            >
-              <View style={kit.row}>
-                <Txt style={[kit.strong, kit.flex]}>{rupees(x.amount)}</Txt>
-                <Txt style={[styles.status, { color: WD_TONE[x.status] }]}>
-                  {WD_LABEL[x.status] || x.status}
-                </Txt>
+          items.map((x, i) =>
+            x.kind === 'adjustment' ? (
+              <View
+                key={x.id}
+                style={[styles.tx, i < items.length - 1 && styles.border]}
+              >
+                <View style={kit.row}>
+                  <Txt style={[kit.strong, kit.flex]}>{x.title}</Txt>
+                  <Txt style={x.amount < 0 ? kit.minus : kit.plus}>
+                    {x.amount < 0 ? rupees(x.amount) : `+${rupees(x.amount)}`}
+                  </Txt>
+                </View>
+                {x.detail ? <Txt style={kit.muted}>{x.detail}</Txt> : null}
+                <Txt style={kit.muted}>{dateTime(x.createdAt)}</Txt>
               </View>
-              <Txt style={kit.muted}>
-                {x.method?.label || (x.method?.kind === 'upi' ? 'UPI' : 'Bank')}{' '}
-                ·{' '}
-                {x.tds > 0 || x.transferFee > 0 || !x.fee
-                  ? `TDS ${rupees(x.tds || 0)} · Transfer fee ${rupees(
-                      x.transferFee || 0,
-                    )}`
-                  : `fee ${rupees(x.fee)}`}{' '}
-                · you get {rupees(x.net)}
-              </Txt>
-              <Txt style={kit.muted}>
-                Requested {dateTime(x.createdAt)}
-                {x.paidAt ? ` · paid ${dateOnly(x.paidAt)}` : ''}
-                {x.utr ? ` · UTR ${x.utr}` : ''}
-              </Txt>
-              <WithdrawalStatus withdrawal={x} onChanged={reload} />
-            </View>
-          ))
+            ) : (
+              <View
+                key={x.id}
+                style={[styles.tx, i < items.length - 1 && styles.border]}
+              >
+                <View style={kit.row}>
+                  <Txt style={[kit.strong, kit.flex]}>{rupees(x.amount)}</Txt>
+                  <Txt style={[styles.status, { color: WD_TONE[x.status] }]}>
+                    {WD_LABEL[x.status] || x.status}
+                  </Txt>
+                </View>
+                <Txt style={kit.muted}>
+                  {x.method?.label ||
+                    (x.method?.kind === 'upi' ? 'UPI' : 'Bank')}{' '}
+                  ·{' '}
+                  {x.tds > 0 || x.transferFee > 0 || !x.fee
+                    ? `TDS ${rupees(x.tds || 0)} · Transfer fee ${rupees(
+                        x.transferFee || 0,
+                      )}`
+                    : `fee ${rupees(x.fee)}`}{' '}
+                  · you get {rupees(x.net)}
+                </Txt>
+                <Txt style={kit.muted}>
+                  Requested {dateTime(x.createdAt)}
+                  {x.paidAt ? ` · paid ${dateOnly(x.paidAt)}` : ''}
+                  {x.utr ? ` · UTR ${x.utr}` : ''}
+                </Txt>
+                <WithdrawalStatus withdrawal={x} onChanged={reload} />
+              </View>
+            ),
+          )
         ) : (
           <Empty
-            text={list.loading ? 'Loading…' : 'No withdrawals here yet.'}
+            text={
+              list.loading
+                ? 'Loading…'
+                : adjusting
+                  ? 'REBU hasn’t added or taken off anything by hand.'
+                  : 'No withdrawals here yet.'
+            }
           />
         )}
         <MoreButton list={list} />
@@ -814,7 +901,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.borderStrong,
   },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chips: { flexDirection: 'row', gap: 8, paddingRight: 16 },
   chip: {
     paddingHorizontal: 13,
     height: 32,
@@ -826,6 +913,17 @@ const styles = StyleSheet.create({
   },
   chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   chipText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.text },
+  userCode: {
+    fontFamily: fonts.medium,
+    fontSize: 11,
+    color: colors.textMuted,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    marginRight: 6,
+    overflow: 'hidden',
+  },
   chipTextOn: { color: colors.white },
   tx: { paddingVertical: 10, gap: 3 },
   pressed: { opacity: 0.6 },
@@ -844,6 +942,9 @@ const styles = StyleSheet.create({
   },
   status: { fontFamily: fonts.bold, fontSize: 12, textTransform: 'capitalize' },
   link: { fontFamily: fonts.bold, fontSize: 13.5, color: colors.primary },
+  verified: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  verifiedTxt: { fontFamily: fonts.bold, fontSize: 13, color: colors.success },
+  waiting: { fontFamily: fonts.bold, fontSize: 13, color: colors.warning },
   gap: { height: 12 },
   contact: { flexDirection: 'row', gap: 10, marginTop: 10 },
   contactBtn: {

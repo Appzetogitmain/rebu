@@ -331,6 +331,10 @@ r = await api('u2', 'GET', '/me')
 ok(r.user?.verified && r.user?.verification?.status === 'none', 'request closed', r.user?.verification)
 
 // ---------------------------------------------------------------- reviewer login + config secrecy
+// Verified, whichever side of the fence: an account token, or a signup token
+// for a number that has no account yet.
+const verified = r => !!(r?.token || r?.signupToken)
+
 console.log('reviewer login')
 const cfg = await adminApi('GET', '/config')
 const settings = cfg.config.settings
@@ -341,16 +345,16 @@ ok(r.settings?.otp && !('testOtp' in r.settings.otp) && !('testNumber' in r.sett
 r = await api(null, 'POST', '/auth/otp/send', { phone: '9876500001' })
 ok(r.ok, 'reviewer requests a code (no SMS)', r)
 r = await api(null, 'POST', '/auth/otp/verify', { phone: '9876500001', code: '424242' })
-ok(!!r.token, 'reviewer signs in with the fixed code', r.error)
+ok(verified(r), 'reviewer signs in with the fixed code', r.error)
 // Several test numbers, comma-separated, all on the same code.
 r = await adminApi('PUT', '/config/settings', { ...settings, otp: { ...settings.otp, testNumber: '9876500001, 9876500002,9876500003', testOtp: '424242' } })
 ok(r.value?.otp?.testNumber === '9876500001, 9876500002,9876500003', 'admin sets several test numbers', r.error)
 await api(null, 'POST', '/auth/otp/send', { phone: '9876500003' })
 r = await api(null, 'POST', '/auth/otp/verify', { phone: '9876500003', code: '424242' })
-ok(!!r.token, 'third test number signs in with the fixed code', r.error)
+ok(verified(r), 'third test number signs in with the fixed code', r.error)
 await api(null, 'POST', '/auth/otp/send', { phone: '9876500004' })
 r = await api(null, 'POST', '/auth/otp/verify', { phone: '9876500004', code: '424242' })
-ok(!r.token, 'a number not on the list does not get the code', r)
+ok(!verified(r), 'a number not on the list does not get the code', r)
 r = await adminApi('PUT', '/config/settings', { ...settings, otp: { ...settings.otp, testNumber: '9876500001, 12345', testOtp: '424242' } })
 ok(!!r.error, 'a bad number in the list is refused', r)
 await adminApi('PUT', '/config/settings', settings)
@@ -361,25 +365,34 @@ const signIn = async (phone, code) => {
   await api(null, 'POST', '/auth/otp/send', { phone })
   return api(null, 'POST', '/auth/otp/verify', { phone, code })
 }
+/** Finish a brand-new number's sign-up as an ordinary user. */
+const joinAsUser = token =>
+  fetch(`${BASE}/api/signup/user`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify({ name: 'New Joiner', gender: 'Male', dob: '2000-01-01', photos: ['https://example.com/p.jpg'] }),
+  }).then(x => x.json())
 r = await adminApi('PUT', '/config/settings', { ...settings, otp: { ...settings.otp, fixedCode: '123456' } })
 ok(r.value?.otp?.fixedCode === '123456', 'admin sets a default OTP', r.error)
 r = await api(null, 'GET', '/config')
 ok(r.settings?.otp && !('fixedCode' in r.settings.otp), 'the default code never reaches apps', r.settings?.otp)
 r = await signIn(NEWP, '123456')
-ok(!!r.token && r.isNew === true, 'a brand-new number signs up with 123456', r.error)
-ok(!('fixedOtp' in (r.user || {})), 'the flag is not sent to the app')
+ok(r.stage === 'choose' && !!r.signupToken && r.isNew === true, 'a brand-new number verifies with 123456 and is asked to choose', r.error)
+ok(!r.token, 'choosing comes before any account, so there is no login yet', r)
+const joined = await joinAsUser(r.signupToken)
+ok(!!joined.token && !('fixedOtp' in (joined.user || {})), 'joining as a user creates the account; the flag is not sent to the app', joined.error)
 r = await signIn(NEWP, '123456')
-ok(!!r.token && r.isNew === false, 'that account logs in again with 123456')
+ok(!!r.token && r.stage === 'app' && r.isNew === false, 'that account logs in again with 123456')
 const existingPhone = (await api('u2', 'GET', '/me')).user.phone
 r = await signIn(existingPhone, '123456')
-ok(!r.token, 'an account that already existed is NOT opened by 123456', r)
+ok(!verified(r), 'an account that already existed is NOT opened by 123456', r)
 r = await adminApi('PUT', '/config/settings', { ...settings, otp: { ...settings.otp, fixedCode: '12' } })
 ok(r.error || r.status === 400 || !r.value, 'a bad default code is refused', r)
 await adminApi('PUT', '/config/settings', settings)
 r = await signIn(NEWP, '123456')
-ok(!r.token, 'with the setting off, 123456 no longer works for that account', r)
+ok(!verified(r), 'with the setting off, 123456 no longer works for that account', r)
 r = await signIn('9876500078', '123456')
-ok(!r.token, 'with the setting off, new numbers need a real code', r)
+ok(!verified(r), 'with the setting off, new numbers need a real code', r)
 
 // ---------------------------------------------------------------- admin stats
 console.log('admin stats')

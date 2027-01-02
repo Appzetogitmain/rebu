@@ -218,7 +218,7 @@ export default function RegisterHost({ open, agencies, onClose, onDone }) {
           <label className="a-row" style={{ gap: 10, cursor: 'pointer' }}>
             <Switch checked={f.confirmed} onChange={v => set({ confirmed: v })} />
             <span>
-              I checked her filled form, her photos and her ID on WhatsApp, and she is {minAge} or older{rules.womenOnly !== false ? ' and a woman' : ''}.
+              I checked the filled form, the photos and the ID on WhatsApp, and they are {minAge} or older{rules.womenOnly === true ? ' and a woman' : ''}.
             </span>
           </label>
         </Field>

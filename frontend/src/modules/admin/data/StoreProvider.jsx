@@ -155,6 +155,20 @@ export default function StoreProvider({ children }) {
     return res.value
   }, [me])
 
+  /**
+   * Save part of `settings` from one of the two App settings pages. `scope` is
+   * 'platform', 'user' or 'host'; `patch` holds only that scope's fields. The
+   * server merges it onto the live settings, so the other page's half is never
+   * overwritten and a role without that page is refused.
+   */
+  const setSettingsScope = useCallback(async (scope, patch) => {
+    const res = await api.put(`/admin/config/settings/${scope}`, { value: patch })
+    configRef.current = { ...configRef.current, settings: res.value }
+    setConfigState(c => ({ ...c, settings: res.value }))
+    setConfigMeta(m => ({ ...m, settings: { updatedBy: me?.name, updatedAt: new Date().toISOString() } }))
+    return res.value
+  }, [me])
+
   /** Re-read all config (e.g. hostLevels' derived category fields after a category edit). */
   const refreshConfig = useCallback(async () => {
     const cfg = await api.get('/admin/config')
@@ -200,6 +214,7 @@ export default function StoreProvider({ children }) {
       counts,
       refreshCounts,
       setConfig,
+      setSettingsScope,
       refreshConfig,
       update,
       create,
@@ -209,7 +224,7 @@ export default function StoreProvider({ children }) {
       reset,
       refreshMe,
     }),
-    [view, me, auth, bootError, retryBoot, configMeta, counts, refreshCounts, setConfig, refreshConfig, update, create, remove, login, logout, reset, refreshMe],
+    [view, me, auth, bootError, retryBoot, configMeta, counts, refreshCounts, setConfig, setSettingsScope, refreshConfig, update, create, remove, login, logout, reset, refreshMe],
   )
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>

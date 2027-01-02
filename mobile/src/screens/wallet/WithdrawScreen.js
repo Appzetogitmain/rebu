@@ -8,10 +8,8 @@ import {
   Clock3,
   Landmark,
   Loader,
-  Plus,
   ShieldCheck,
   Smartphone,
-  Trash2,
 } from 'lucide-react-native';
 import { colors, fonts, radius, spacing } from '../../theme';
 import { useApp } from '../../context/AppContext';
@@ -34,87 +32,6 @@ const STATUS = {
   rejected: { label: 'Rejected', color: colors.danger, icon: Clock3 },
 };
 
-const validUpi = v => /^[\w.-]{2,}@[a-zA-Z]{2,}$/.test(v);
-const validIfsc = v => /^[A-Z]{4}0[A-Z0-9]{6}$/.test(v);
-
-function AddAccountSheet({ kind, holder, onClose, onSave }) {
-  const [upi, setUpi] = useState('');
-  const [acc, setAcc] = useState('');
-  const [acc2, setAcc2] = useState('');
-  const [ifsc, setIfsc] = useState('');
-  const ok =
-    kind === 'upi'
-      ? validUpi(upi)
-      : acc.length >= 9 && acc === acc2 && validIfsc(ifsc);
-
-  return (
-    <Sheet
-      visible={!!kind}
-      onClose={onClose}
-      title={kind === 'upi' ? 'Add UPI ID' : 'Add bank account'}
-    >
-      <View style={styles.holder}>
-        <ShieldCheck size={16} color={colors.success} />
-        <Txt variant="small" style={styles.flex}>
-          Must be in your verified name: <Txt variant="label">{holder}</Txt>
-        </Txt>
-      </View>
-      {kind === 'upi' ? (
-        <Input
-          label="UPI ID"
-          placeholder="name@bank"
-          autoCapitalize="none"
-          value={upi}
-          onChangeText={v => setUpi(v.trim())}
-          error={upi && !validUpi(upi) ? 'Enter a valid UPI ID' : null}
-        />
-      ) : (
-        <>
-          <Input
-            label="Account number"
-            keyboardType="number-pad"
-            value={acc}
-            onChangeText={v => setAcc(v.replace(/\D/g, ''))}
-            maxLength={18}
-          />
-          <Input
-            label="Re-enter account number"
-            keyboardType="number-pad"
-            value={acc2}
-            onChangeText={v => setAcc2(v.replace(/\D/g, ''))}
-            maxLength={18}
-            style={styles.field}
-            error={acc2 && acc !== acc2 ? 'Numbers don’t match' : null}
-          />
-          <Input
-            label="IFSC code"
-            placeholder="HDFC0001234"
-            autoCapitalize="characters"
-            value={ifsc}
-            onChangeText={v => setIfsc(v.toUpperCase().trim())}
-            maxLength={11}
-            style={styles.field}
-            error={
-              ifsc.length === 11 && !validIfsc(ifsc) ? 'Invalid IFSC' : null
-            }
-          />
-        </>
-      )}
-      <Button
-        title="Save account"
-        disabled={!ok}
-        style={styles.field}
-        onPress={() =>
-          onSave(
-            kind === 'upi'
-              ? { kind, upi: upi.trim() }
-              : { kind, account: acc.trim(), ifsc: ifsc.trim().toUpperCase() },
-          )
-        }
-      />
-    </Sheet>
-  );
-}
 
 export default function WithdrawScreen({ navigation }) {
   useSecureScreen();
@@ -127,15 +44,16 @@ export default function WithdrawScreen({ navigation }) {
     withdrawLimits,
     refreshHostMoney,
     payoutMethods,
-    addPayoutMethod,
-    removePayoutMethod,
+    kyc,
+    refreshKyc,
     requestWithdrawal,
   } = useApp();
   // Updates that came while the phone was asleep.
   useFocusEffect(
     useCallback(() => {
       refreshHostMoney();
-    }, [refreshHostMoney]),
+      refreshKyc();
+    }, [refreshHostMoney, refreshKyc]),
   );
   const terms = config?.withdrawal?.terms || [];
   // The limit follows live settings; how many are used comes from the server.
@@ -148,7 +66,6 @@ export default function WithdrawScreen({ navigation }) {
   const available = Math.floor(balance.available);
   const [amount, setAmount] = useState(String(available));
   const [methodId, setMethodId] = useState(payoutMethods[0]?.id || null);
-  const [adding, setAdding] = useState(null); // upi | bank
   const [confirm, setConfirm] = useState(false);
   const [done, setDone] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -167,18 +84,9 @@ export default function WithdrawScreen({ navigation }) {
       : n && n < ECONOMY.minWithdraw
       ? `Minimum withdrawal is ${inr(ECONOMY.minWithdraw)}`
       : null;
+  const verified = kyc.status === 'verified';
   const valid =
-    n >= ECONOMY.minWithdraw && n <= available && !!method && left !== 0;
-
-  const saveAccount = async m => {
-    try {
-      const acct = await addPayoutMethod(m);
-      setMethodId(acct.id);
-      setAdding(null);
-    } catch (e) {
-      Alert.alert('Couldn’t save account', e.message);
-    }
-  };
+    verified && n >= ECONOMY.minWithdraw && n <= available && !!method && left !== 0;
 
   if (done) {
     return (
@@ -216,11 +124,13 @@ export default function WithdrawScreen({ navigation }) {
         <View style={styles.pad}>
           <Button
             title={
-              left === 0
+              !verified
+                ? 'Complete KYC to withdraw'
+                : left === 0
                 ? 'Daily limit reached'
                 : method
                 ? `Withdraw ${inr(net)}`
-                : 'Add a payout account first'
+                : 'No payout account yet'
             }
             disabled={!valid}
             onPress={() => setConfirm(true)}
@@ -255,32 +165,33 @@ export default function WithdrawScreen({ navigation }) {
                   {m.holder} · {m.detail}
                 </Txt>
               </View>
-              <Pressable
-                hitSlop={8}
-                onPress={() =>
-                  removePayoutMethod(m.id)
-                    .then(() => on && setMethodId(null))
-                    .catch(e => Alert.alert('Couldn’t remove', e.message))
-                }
-              >
-                <Trash2 size={18} color={colors.textFaint} />
-              </Pressable>
               <View style={[styles.radio, on && styles.radioOn]}>
                 {on ? <View style={styles.radioDot} /> : null}
               </View>
             </Pressable>
           );
         })}
-        <View style={styles.addRow}>
-          <Pressable style={styles.add} onPress={() => setAdding('upi')}>
-            <Plus size={16} color={colors.ink} />
-            <Txt variant="label">UPI ID</Txt>
-          </Pressable>
-          <Pressable style={styles.add} onPress={() => setAdding('bank')}>
-            <Plus size={16} color={colors.ink} />
-            <Txt variant="label">Bank account</Txt>
-          </Pressable>
+        <View style={styles.holder}>
+          <ShieldCheck size={16} color={verified ? colors.success : colors.warning} />
+          <Txt variant="small" style={styles.flex}>
+            {verified
+              ? `Verified in your name: ${holder}. Only REBU can change this account — contact support from Help.`
+              : 'Your Aadhaar and bank details need to be verified before you can withdraw.'}
+          </Txt>
         </View>
+        {verified ? null : (
+          <Button
+            title={
+              kyc.status === 'pending'
+                ? 'See your KYC status'
+                : kyc.status === 'rejected'
+                ? 'Fix and send again'
+                : 'Complete KYC verification'
+            }
+            style={styles.field}
+            onPress={() => navigation.navigate('HostKyc')}
+          />
+        )}
 
         {/* Amount */}
         <Txt variant="h3" style={styles.h}>
@@ -421,13 +332,6 @@ export default function WithdrawScreen({ navigation }) {
         </Card>
       </View>
 
-      <AddAccountSheet
-        kind={adding}
-        holder={holder}
-        onClose={() => setAdding(null)}
-        onSave={saveAccount}
-      />
-
       <Sheet
         visible={confirm}
         onClose={() => setConfirm(false)}
@@ -472,7 +376,19 @@ export default function WithdrawScreen({ navigation }) {
               setAmount('');
               setDone(w);
             } catch (e) {
-              Alert.alert('Withdrawal failed', e.message);
+              setConfirm(false);
+              if (e.code === 'kyc_required') {
+                refreshKyc();
+                Alert.alert('KYC needed', e.message, [
+                  { text: 'Not now', style: 'cancel' },
+                  {
+                    text: 'Complete KYC',
+                    onPress: () => navigation.navigate('HostKyc'),
+                  },
+                ]);
+              } else {
+                Alert.alert('Withdrawal failed', e.message);
+              }
             } finally {
               setBusy(false);
             }

@@ -1,4 +1,10 @@
 // Host application: 5 short steps, then the application goes to admin review.
+//
+// Two ways in, same form:
+//   'apply'  — a signed-in user applies from Become a host. POST /host/application.
+//   'signup' — a number that just passed OTP picked "Host" on the role chooser.
+//              There is no account yet, so it runs on the signup token and posts
+//              to /signup/host; approval is what creates her account.
 import React, { useState } from 'react';
 import {
   Alert,
@@ -9,10 +15,11 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { post, uploadImage } from '../../api/client';
+import { post, signupApi, uploadImage } from '../../api/client';
 import {
   BadgeCheck,
   Building2,
+  UserPlus,
   Camera,
   Check,
   IdCard,
@@ -25,7 +32,7 @@ import {
 import { colors, fonts, radius, spacing } from '../../theme';
 import { useApp } from '../../context/AppContext';
 import { takePhoto } from '../../utils/camera';
-import { womenOnly } from '../../utils/hosting';
+import { GENDER_OPTIONS, womenOnly } from '../../utils/hosting';
 import { featureOn } from '../../utils/appSettings';
 import Screen from '../../components/Screen';
 import Header from '../../components/Header';
@@ -37,7 +44,6 @@ import PhotoSourceSheet from '../../components/PhotoSourceSheet';
 import RateChips from '../../components/RateChips';
 
 const STEPS = ['About you', 'Photos', 'Face check', 'ID proof', 'Prices'];
-const GENDERS = ['Female', 'Male', 'Other'];
 const LANGUAGES = [
   'Hindi',
   'English',
@@ -103,12 +109,24 @@ function Section({ title, sub, children }) {
 }
 
 export default function HostApplyScreen({ navigation, route }) {
-  const { user, hostApp, hostMaxRate, refreshHostApp, config } = useApp();
-  // Women only: gender is fixed to Female instead of a choice.
+  const { user: me, hostApp, hostMaxRate, refreshHostApp, config } = useApp();
+  // Applying straight after OTP: no account exists, so nothing is prefilled
+  // from it and every call runs on the signup token.
+  const signupToken = route.params?.signupToken || null;
+  const signup = !!signupToken;
+  const api = signup ? signupApi(signupToken) : null;
+  const user = signup ? { name: '', bio: '', gender: null, photos: [] } : me;
+  // Hosting is open to every gender. Only if an admin switched "Women only"
+  // back on is the choice narrowed to Female.
   const onlyWomen = womenOnly(config);
+  const genders = onlyWomen
+    ? GENDER_OPTIONS.filter(g => g.value === 'Female')
+    : GENDER_OPTIONS;
   // Resubmitting after a rejection: start from the saved answers.
-  const prev = route.params?.resubmit ? hostApp.data || {} : {};
-  const maxRate = hostMaxRate;
+  const prev = !signup && route.params?.resubmit ? hostApp.data || {} : {};
+  // In sign-up mode the cap comes from the server with the rest of the rules;
+  // otherwise it is the level her account has reached.
+  const maxRate = (signup && route.params?.maxRate) || hostMaxRate;
   const [step, setStep] = useState(0);
   // Fixed pixel sizes: % widths + aspectRatio lay out unevenly in wrapped rows.
   const { width: screenW } = useWindowDimensions();
@@ -139,6 +157,7 @@ export default function HostApplyScreen({ navigation, route }) {
 
   const [rates, setRates] = useState(prev.rates || { video: 40, voice: 20 });
   const [agency, setAgency] = useState(prev.agency || '');
+  const [referral, setReferral] = useState(prev.referralCode || '');
   const [agreed, setAgreed] = useState(false);
 
   const age = ageFrom(dob.d, dob.m, dob.y);
@@ -182,12 +201,13 @@ export default function HostApplyScreen({ navigation, route }) {
     setSubmitError('');
     try {
       // Images go to the server first so reviewers can see them.
+      const put = signup ? api.upload : uploadImage;
       const [photoUrls, selfieUrl, idUrl] = await Promise.all([
-        Promise.all(photos.map(uploadImage)),
-        uploadImage(selfie),
-        uploadImage(idPhoto),
+        Promise.all(photos.map(put)),
+        put(selfie),
+        put(idPhoto),
       ]);
-      await post('/host/application', {
+      const body = {
         name: name.trim(),
         gender,
         dob: `${dob.y}-${dob.m.padStart(2, '0')}-${dob.d.padStart(2, '0')}`,
@@ -197,10 +217,21 @@ export default function HostApplyScreen({ navigation, route }) {
         selfie: selfieUrl,
         id: { type: idType, last4: idNumber.trim().slice(-4), photo: idUrl },
         agencyCode: agency.trim() || null,
+        referralCode: referral.trim() || null,
         rates,
-      });
-      await refreshHostApp();
-      navigation.replace('HostStatus');
+      };
+      if (signup) {
+        const r = await api.applyAsHost(body);
+        navigation.replace('HostPending', {
+          phone: route.params?.phone,
+          signupToken,
+          application: r.application,
+        });
+      } else {
+        await post('/host/application', body);
+        await refreshHostApp();
+        navigation.replace('HostStatus');
+      }
     } catch (e) {
       setSubmitError(
         e.details?.length
@@ -277,13 +308,13 @@ export default function HostApplyScreen({ navigation, route }) {
             />
             <Section title="Gender">
               <View style={styles.chips}>
-                {(onlyWomen ? ['Female'] : GENDERS).map(g => (
+                {genders.map(g => (
                   <Chip
-                    key={g}
-                    label={g}
+                    key={g.value}
+                    label={g.label}
                     small
-                    selected={gender === g}
-                    onPress={() => setGender(g)}
+                    selected={gender === g.value}
+                    onPress={() => setGender(g.value)}
                   />
                 ))}
               </View>
@@ -535,6 +566,15 @@ export default function HostApplyScreen({ navigation, route }) {
                 style={styles.section}
               />
             ) : null}
+            <Input
+              label="Referral code (optional)"
+              icon={UserPlus}
+              placeholder="The code of whoever invited you"
+              autoCapitalize="characters"
+              value={referral}
+              onChangeText={v => setReferral(v.toUpperCase())}
+              style={styles.section}
+            />
             <Pressable style={styles.agree} onPress={() => setAgreed(a => !a)}>
               <View style={[styles.box, agreed && styles.boxOn]}>
                 {agreed ? (

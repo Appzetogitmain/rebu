@@ -9,7 +9,7 @@ const { SecureScreen } = NativeModules;
 /**
  * Blocks screenshots and screen recording while the calling screen is focused
  * (Android FLAG_SECURE). Use on every screen showing private content.
- * Admins can switch it off (App settings → Features). Debug builds skip it so these screens can be screenshotted while testing.
+ * Admins can switch it off (App settings → Safety & moderation). Debug builds skip it so these screens can be screenshotted while testing.
  */
 export function useSecureScreen() {
   const { config } = useApp();

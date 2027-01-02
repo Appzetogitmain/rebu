@@ -10,7 +10,7 @@ const allowed = req =>
   (req.method === 'GET' && /^\/me\/?$/.test(req.path)) ||
   (req.method === 'POST' && FINISH.some(r => r.test(req.path)))
 
-/** Admin → App settings → Maintenance mode: everything else in the API answers 503. */
+/** Admin → App settings → Platform → Maintenance mode: everything else in the API answers 503. */
 export function maintenanceGate(req, res, next) {
   const { maintenance, maintenanceMessage } = getConfig().settings
   if (!maintenance || allowed(req)) return next()

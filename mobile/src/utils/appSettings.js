@@ -1,4 +1,5 @@
-// Switches from Admin → App settings, as GET /config sends them.
+// Switches from the admin panel — App settings (the user app and everything
+// app-wide) and Host app settings — as GET /config sends them.
 
 /** A feature is on unless the admin turned it off (also while settings load). */
 export const featureOn = (config, key) =>
@@ -24,4 +25,26 @@ export function appGate(config, version, os) {
   if (below(s.minVersion?.[os])) return 'update';
   if (s.forceUpdate && below(s.latestVersion?.[os])) return 'update';
   return null;
+}
+
+/**
+ * Help & support for one side of the app. The admin panel tags every complaint
+ * topic and question with an audience — 'user' (App settings), 'host' (Host app
+ * settings) or 'both' — and GET /config is public and cached for every app, so
+ * the filtering happens here.
+ *
+ * `audience` is 'user' or 'host'. Rows saved before audiences existed have none
+ * and are shown to everyone.
+ */
+export function supportFor(config, audience) {
+  const s = config?.settings?.support || {};
+  const mine = row => {
+    const a = row?.audience || 'both';
+    return a === 'both' || a === audience;
+  };
+  return {
+    ...s,
+    topics: (Array.isArray(s.topics) ? s.topics : []).filter(mine),
+    faqs: (Array.isArray(s.faqs) ? s.faqs : []).filter(mine),
+  };
 }

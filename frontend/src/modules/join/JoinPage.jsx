@@ -266,9 +266,9 @@ export default function JoinPage() {
         {!rules.womenOnly ? (
           <Field label="Gender" required>
             <select value={f.gender} onChange={e => set({ gender: e.target.value })}>
-              <option>Female</option>
-              <option>Male</option>
-              <option>Other</option>
+              <option value="Female">Female</option>
+              <option value="Male">Male</option>
+              <option value="Other">Not defined</option>
             </select>
           </Field>
         ) : null}

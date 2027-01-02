@@ -60,7 +60,11 @@ export const HostProfileEdit = mongoose.model('HostProfileEdit', profileEditSche
 
 const applicationSchema = new Schema(
   {
-    user: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    // Null until approval for a 'signup' application: someone who picked "Host"
+    // right after verifying their number has no REBU account yet, only this
+    // record. `phone` is then the only way back to them, so it is always set.
+    user: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+    phone: { type: String, index: true },
     name: { type: String, required: true },
     gender: { type: String, enum: ['Female', 'Male', 'Other'], required: true },
     dob: { type: Date, required: true },
@@ -71,10 +75,13 @@ const applicationSchema = new Schema(
     faceMatch: Number, // 0-100 from the face-match provider (null until checked)
     id: { type: { type: String }, last4: String, photo: String },
     agencyCode: String,
+    referralCode: String, // typed by the applicant; resolved to a user at approval
     rates: { video: Number, voice: Number },
-    // 'app' = in-app form; 'link' = web form from a registration link an admin sent on WhatsApp;
-    // 'whatsapp' = details checked on WhatsApp and registered directly by an admin.
-    source: { type: String, enum: ['app', 'link', 'whatsapp'], default: 'app' },
+    // 'app' = in-app form from a signed-in user; 'signup' = in-app form filled in
+    // straight after OTP, before any account exists; 'link' = web form from a
+    // registration link an admin sent on WhatsApp; 'whatsapp' = details checked
+    // on WhatsApp and registered directly by an admin.
+    source: { type: String, enum: ['app', 'signup', 'link', 'whatsapp'], default: 'app' },
     inviteId: { type: Schema.Types.ObjectId, ref: 'HostInvite' },
     city: String,
     notes: String, // admin-only (WhatsApp registrations)
@@ -89,6 +96,19 @@ const applicationSchema = new Schema(
   { timestamps: true, id: false },
 )
 
+// One number, one application waiting at a time — whichever route it came in by.
+// Partial so that decided applications (and the old ones with no phone stored)
+// don't collide; a rejected applicant can always submit again.
+applicationSchema.index(
+  { phone: 1 },
+  { unique: true, partialFilterExpression: { status: 'pending', phone: { $type: 'string' } } },
+)
+
+/** Every application must name a user, a phone, or both. */
+applicationSchema.pre('validate', function () {
+  if (!this.user && !this.phone) throw new Error('A host application needs a user or a phone number.')
+})
+
 export const HostApplication = mongoose.model('HostApplication', applicationSchema)
 
 // A host's saved bank/UPI accounts (must match the verified name).
@@ -101,8 +121,45 @@ const payoutMethodSchema = new Schema(
     account: String, // full number stored; only last 4 ever returned to the app
     ifsc: String,
     label: String,
+    // Created from verified KYC and owned by admins: the host can't edit or delete it.
+    managed: { type: Boolean, default: false },
   },
   { timestamps: true },
 )
 
 export const PayoutMethod = mongoose.model('PayoutMethod', payoutMethodSchema)
+
+// A host's identity and payout details, checked by an admin once. Until it is
+// verified she can't withdraw; after that only an admin can change the account.
+const kycSchema = new Schema(
+  {
+    host: { type: Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
+    aadhaar: {
+      name: String, // name as printed on the card
+      number: { type: String, select: false }, // full 12 digits — admins only
+      last4: String,
+      front: String,
+      back: String,
+    },
+    bank: {
+      holder: String,
+      account: { type: String, select: false }, // full number — admins only
+      last4: String,
+      ifsc: String,
+      bankName: String,
+      branch: String,
+      passbook: String, // optional photo of a passbook or cancelled cheque
+    },
+    upi: { type: String, default: '' }, // optional second payout account
+    status: { type: String, enum: ['none', 'pending', 'verified', 'rejected'], default: 'none', index: true },
+    reason: String, // why it was rejected — shown to the host
+    submittedAt: Date,
+    reviewedBy: String,
+    reviewedAt: Date,
+    // Every admin change to the saved details, so a payout can always be traced.
+    history: [{ _id: false, at: Date, by: String, action: String, note: String }],
+  },
+  { timestamps: true },
+)
+
+export const HostKyc = mongoose.model('HostKyc', kycSchema)

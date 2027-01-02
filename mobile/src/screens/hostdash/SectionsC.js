@@ -15,21 +15,30 @@ import {
   Ban,
   Bell,
   CircleHelp,
+  Clock,
   CreditCard,
+  Gift,
   Globe,
   KeyRound,
   LogOut,
   Mail,
   MessageCircle,
   Pencil,
+  Phone,
+  Radio,
+  Settings,
   ShieldCheck,
   Smartphone,
+  UserRound,
   UserX,
+  Video,
+  Wallet,
   Wrench,
 } from 'lucide-react-native';
 import { colors, fonts, radius } from '../../theme';
 import { useApp } from '../../context/AppContext';
 import { patch, post } from '../../api/client';
+import { supportFor } from '../../utils/appSettings';
 import Txt from '../../components/Txt';
 import Button from '../../components/Button';
 import Sheet from '../../components/Sheet';
@@ -38,7 +47,6 @@ import {
   Empty,
   Line,
   LinkRow,
-  MoreButton,
   Page,
   Stats,
   Tabs,
@@ -49,7 +57,6 @@ import {
   plural,
   rupees,
   useDash,
-  usePaged,
 } from './kit';
 
 // ---- 11. Notification settings --------------------------------------------------------------
@@ -141,70 +148,41 @@ export function DashNotificationsScreen({ navigation }) {
 }
 
 // ---- 12. Help & support --------------------------------------------------------------------
-const TOPICS = [
-  {
-    key: 'Payment issue',
-    icon: CreditCard,
-    sub: 'Coins, earnings or a payment looks wrong',
-  },
-  {
-    key: 'Withdrawal issue',
-    icon: CreditCard,
-    sub: 'A withdrawal is late, rejected or wrong',
-  },
-  {
-    key: 'Technical issue',
-    icon: Wrench,
-    sub: 'Calls, live, the app or your phone',
-  },
-  {
-    key: 'Account issue',
-    icon: ShieldCheck,
-    sub: 'Login, verification, suspension',
-  },
-  {
-    key: 'Report a problem',
-    icon: AlertTriangle,
-    sub: 'A user, a call or something unsafe',
-  },
-  { key: 'Other', icon: CircleHelp, sub: 'Anything else' },
-];
-const FAQ = [
-  [
-    'When do I get paid for a call?',
-    'Your earnings are added the moment each paid minute ends. You can see them in My Wallet and Transaction history.',
-  ],
-  [
-    'How do withdrawals work?',
-    'Add a bank account or UPI ID, then withdraw once your available balance reaches the minimum. The admin checks each request, and once it’s approved the Withdraw screen shows when to expect the money.',
-  ],
-  [
-    'Why is some money pending?',
-    'Earnings you reported as wrong are held while the team checks them, and withdrawals being paid show as pending until they’re done.',
-  ],
-  [
-    'How do I go up a level?',
-    'Levels go up with the gifts you receive. Higher levels can set higher call prices.',
-  ],
-  [
-    'How do I stop calls for a while?',
-    'Use Availability & Schedule: turn off audio or video, or use Do Not Disturb.',
-  ],
-  [
-    'What gets an account suspended?',
-    'Nudity, sharing phone numbers or social IDs, asking for money outside REBU, fake calls and harassment. See Rules & Guidelines.',
-  ],
-];
+// Everything on this screen comes from the admin panel: the contact details from
+// App settings → Help & support, and the complaint topics and FAQ from Host app
+// settings → Help & support (rows tagged for hosts, or for users and hosts).
+// Only the drawing of each topic's icon lives here — the admin picks a name,
+// this maps it to the icon. Names must match SUPPORT_ICONS in the backend defaults.
+const TOPIC_ICONS = {
+  card: CreditCard,
+  wrench: Wrench,
+  shield: ShieldCheck,
+  alert: AlertTriangle,
+  help: CircleHelp,
+  phone: Phone,
+  video: Video,
+  chat: MessageCircle,
+  wallet: Wallet,
+  user: UserRound,
+  gift: Gift,
+  live: Radio,
+  settings: Settings,
+  clock: Clock,
+  mail: Mail,
+};
+
 export function DashHelpScreen() {
   const { config } = useApp();
-  const support = config?.settings?.support || {};
-  const tickets = usePaged('/reports/support');
+  // Only the topics and questions the admin marked for hosts (or for both).
+  const support = supportFor(config, 'host');
   const [topic, setTopic] = useState(null);
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
-  const [open, setOpen] = useState(null);
+  const [openFaq, setOpenFaq] = useState(null);
   const wa = String(support.whatsapp || '').replace(/\D/g, '');
+  const topics = Array.isArray(support.topics) ? support.topics : [];
+  const faqs = Array.isArray(support.faqs) ? support.faqs : [];
   const send = async () => {
     if (subject.trim().length < 3 || !message.trim()) {
       Alert.alert(
@@ -223,10 +201,9 @@ export function DashHelpScreen() {
       setTopic(null);
       setSubject('');
       setMessage('');
-      tickets.reload();
       Alert.alert(
         'Sent',
-        'Your ticket is with the REBU team. Replies appear in Support ticket history.',
+        'Your ticket is with the REBU team. They will get back to you.',
       );
     } catch (e) {
       Alert.alert('Couldn’t send', e.message);
@@ -235,8 +212,8 @@ export function DashHelpScreen() {
     }
   };
   return (
-    <Page title="Help & Support" res={{ data: true, reload: tickets.reload }}>
-      <Card title="Contact REBU">
+    <Page title="Help & Support" res={{ data: true }}>
+      <Card title="Contact REBU" style={styles.contactCard}>
         {support.email ? (
           <LinkRow
             icon={Mail}
@@ -253,81 +230,45 @@ export function DashHelpScreen() {
             onPress={() => Linking.openURL(`https://wa.me/${wa}`)}
           />
         ) : null}
-        <Txt style={[kit.note, styles.pad]}>
-          {support.hours
-            ? `Hours: ${support.hours}`
-            : 'We reply as soon as we can.'}
-        </Txt>
+        {support.hours ? (
+          <Txt
+            style={[kit.note, styles.pad, styles.contactText]}
+          >{`Hours: ${support.hours}`}</Txt>
+        ) : null}
+        {support.note ? (
+          <Txt style={[kit.note, styles.pad, styles.contactText]}>
+            {support.note}
+          </Txt>
+        ) : null}
       </Card>
-      <Card title="Submit a complaint">
-        {TOPICS.map((t, i) => (
-          <LinkRow
-            key={t.key}
-            icon={t.icon}
-            title={t.key}
-            subtitle={t.sub}
-            onPress={() => setTopic(t.key)}
-            last={i === TOPICS.length - 1}
-          />
-        ))}
-      </Card>
-      <Card title="Support ticket history">
-        {tickets.items.length ? (
-          tickets.items.map((t, i) => (
-            <View
-              key={t.id}
-              style={[
-                styles.ticket,
-                i < tickets.items.length - 1 && styles.border,
-              ]}
+      {topics.length ? (
+        <Card title="Submit a complaint">
+          {topics.map((t, i) => (
+            <LinkRow
+              key={t.id || t.title}
+              icon={TOPIC_ICONS[t.icon] || CircleHelp}
+              title={t.title}
+              subtitle={t.sub}
+              onPress={() => setTopic(t.title)}
+              last={i === topics.length - 1}
+            />
+          ))}
+        </Card>
+      ) : null}
+      {faqs.length ? (
+        <Card title="FAQ">
+          {faqs.map((f, i) => (
+            <Pressable
+              key={f.id || f.q}
+              onPress={() => setOpenFaq(openFaq === i ? null : i)}
+              style={[styles.faq, i < faqs.length - 1 && styles.border]}
             >
-              <View style={kit.row}>
-                <Txt style={[kit.strong, kit.flex]}>{t.subject}</Txt>
-                <Txt
-                  style={[
-                    styles.state,
-                    {
-                      color:
-                        t.status === 'closed' || t.status === 'resolved'
-                          ? colors.success
-                          : colors.warning,
-                    },
-                  ]}
-                >
-                  {t.status}
-                </Txt>
-              </View>
-              <Txt style={kit.muted}>
-                {t.category} · {dateTime(t.updatedAt || t.createdAt)} ·{' '}
-                {plural((t.messages || []).length, 'message')}
-              </Txt>
-              {(t.messages || [])
-                .filter(m => m.by !== 'user')
-                .slice(-1)
-                .map(m => (
-                  <Txt key={m.at || m.text} style={styles.reply}>
-                    REBU: {m.text}
-                  </Txt>
-                ))}
-            </View>
-          ))
-        ) : (
-          <Empty text={tickets.loading ? 'Loading…' : 'No tickets yet.'} />
-        )}
-        <MoreButton list={tickets} />
-      </Card>
-      <Card title="FAQ">
-        {FAQ.map(([q, a], i) => (
-          <Pressable
-            key={q}
-            onPress={() => setOpen(open === i ? null : i)}
-            style={[styles.faq, i < FAQ.length - 1 && styles.border]}
-          >
-            <Txt style={kit.strong}>{q}</Txt>
-            {open === i ? <Txt style={kit.note}>{a}</Txt> : null}
-          </Pressable>
-        ))}
-      </Card>
+              <Txt style={kit.strong}>{f.q}</Txt>
+              {openFaq === i ? <Txt style={kit.note}>{f.a}</Txt> : null}
+            </Pressable>
+          ))}
+        </Card>
+      ) : null}
       <Sheet
         visible={!!topic}
         onClose={() => setTopic(null)}
@@ -668,15 +609,17 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.borderStrong,
   },
   pad: { marginTop: 6 },
-  ticket: { paddingVertical: 10, gap: 2 },
-  state: { fontFamily: fonts.bold, fontSize: 12, textTransform: 'capitalize' },
-  reply: {
-    fontFamily: fonts.medium,
-    fontSize: 12.5,
-    color: colors.secondary,
-    marginTop: 2,
+  // The Contact REBU card sits on a light purple tint so it reads as the
+  // "who to reach" block, apart from the white cards below it.
+  contactCard: {
+    backgroundColor: '#E3D8F5',
+    borderColor: '#CDBCEB',
+    borderWidth: 1,
   },
+  // Darker ink than kit.note, so the lines stay readable on the purple tint.
+  contactText: { color: colors.text },
   faq: { paddingVertical: 11, gap: 4 },
+  ticket: { paddingVertical: 10, gap: 2 },
   input: {
     backgroundColor: colors.surfaceMuted,
     borderRadius: radius.sm,

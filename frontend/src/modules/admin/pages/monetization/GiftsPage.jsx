@@ -10,7 +10,7 @@ import LottiePreview from '../../components/LottiePreview'
 import { compact, inr, num } from '../../utils/format'
 
 // The app's gift panel tabs, in this order. Festival gifts show only while the
-// Festival switch is on (App settings → Features).
+// Festival switch is on (App settings → User features).
 const CATEGORIES = ['Popular', 'Love', 'Premium', 'Luxury', 'Royal', 'Festival']
 const FULL_SCREEN_AT = 500
 // Gifts that ship with a bundled animation at /static/gifts/<key>.json.

@@ -1,8 +1,20 @@
 import { featureOn } from './appSettings';
 
-// Hosting is open to women only while the admin setting is on (default).
+// The three genders an account or a host application can have. 'Other' is the
+// value that has always been stored; "Not defined" is only its label, so
+// nothing in the database has to change.
+export const GENDER_OPTIONS = [
+  { value: 'Female', label: 'Female' },
+  { value: 'Male', label: 'Male' },
+  { value: 'Other', label: 'Not defined' },
+];
+export const genderLabel = v =>
+  GENDER_OPTIONS.find(g => g.value === v)?.label || v || '';
+
+// Hosting is open to every gender unless an admin switches "Women only" back on
+// (Admin → Host app settings → Who may host). Off by default.
 export const womenOnly = config =>
-  config?.settings?.hostApply?.womenOnly !== false;
+  config?.settings?.hostApply?.womenOnly === true;
 
 /** Whether this user may apply to host. */
 export const canApplyToHost = (user, config) =>

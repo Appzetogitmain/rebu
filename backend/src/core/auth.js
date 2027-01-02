@@ -2,7 +2,7 @@ import jwt from 'jsonwebtoken'
 import { env } from '../config/env.js'
 import { forbidden, unauthorized } from './errors.js'
 
-// Two token kinds share one secret but never each other's routes: `kind`
+// Three token kinds share one secret but never each other's routes: `kind`
 // is checked on every request.
 export const signUserToken = user =>
   jwt.sign({ sub: String(user._id), kind: 'user' }, env.jwtSecret, { expiresIn: env.jwtExpiresIn })
@@ -23,6 +23,26 @@ export function verifyToken(token, kind) {
 const bearer = req => {
   const h = req.headers.authorization || ''
   return h.startsWith('Bearer ') ? h.slice(7) : null
+}
+
+// The signup kind covers the few minutes between "this phone passed OTP" and
+// "this phone has an account". It names a phone number, never a user, so it
+// opens only the /signup routes: pick a role, upload the application photos,
+// and either create a user account or file a host application. Short-lived,
+// because a leaked one must not be worth anything.
+export const SIGNUP_TOKEN_TTL = '45m'
+export const signSignupToken = phone => jwt.sign({ phone, kind: 'signup' }, env.jwtSecret, { expiresIn: SIGNUP_TOKEN_TTL })
+
+/** Loads req.phone from a signup token, or 401s. */
+export function requireSignup(req, res, next) {
+  try {
+    const { phone } = verifyToken(bearer(req), 'signup')
+    if (!phone) throw unauthorized()
+    req.phone = phone
+    next()
+  } catch (e) {
+    next(e)
+  }
 }
 
 /**

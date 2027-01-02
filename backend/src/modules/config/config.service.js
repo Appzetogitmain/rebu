@@ -1,5 +1,6 @@
 import { ConfigEntry } from './config.model.js'
 import { CONFIG_KEYS, DEFAULT_CONFIG } from './defaults.js'
+import { assertScopesCoverSettings, audienceOf } from './settingsScope.js'
 
 // Config is read on almost every request (prices, commission), so it's
 // cached in memory and refreshed whenever an admin saves.
@@ -31,6 +32,22 @@ export async function loadConfig() {
   // New settings fields get their defaults on servers that saved settings earlier.
   out.settings.limits = { ...DEFAULT_CONFIG.settings.limits, ...out.settings.limits }
   out.settings.hostApply = { ...DEFAULT_CONFIG.settings.hostApply, ...out.settings.hostApply }
+  // Hosting used to be women-only. It is open to every gender now (female, male
+  // or not defined), so servers that saved the old switch get it turned off
+  // once. The marker keeps an admin who turns it back on from being overruled.
+  const savedApply = rows.find(r => r.key === 'settings')?.value?.hostApply
+  if (savedApply && savedApply.womenOnlyMigrated === undefined) {
+    out.settings.hostApply.womenOnly = false
+    out.settings.hostApply.womenOnlyMigrated = true
+    await ConfigEntry.updateOne({ key: 'settings' }, { value: out.settings, updatedBy: 'system' }, { upsert: true })
+  }
+  out.settings.support = { ...DEFAULT_CONFIG.settings.support, ...out.settings.support }
+  // Topics and questions saved before audiences existed are shown to everyone.
+  for (const list of ['topics', 'faqs']) {
+    out.settings.support[list] = (out.settings.support[list] || []).map(r => ({ ...r, audience: audienceOf(r) }))
+  }
+  // Every setting must belong to one of the admin panel's settings pages.
+  assertScopesCoverSettings(out.settings)
   out.economy = { ...DEFAULT_CONFIG.economy, ...out.economy }
   out.withdrawal = { ...DEFAULT_CONFIG.withdrawal, ...out.withdrawal }
   // Backfill separate TDS / Transfer fee on servers saved with only withdrawFee.
@@ -121,6 +138,15 @@ export function publicConfig() {
     diamondsPerCoin: c.diamondsPerCoin,
     settings: {
       ...settings,
+      // Help & support: only the topics and questions that are switched on. Each
+      // row keeps its `audience`, because GET /config is public and cached for
+      // every app — the user app and the host dashboard filter their own side
+      // (see mobile/src/utils/appSettings.js supportFor).
+      support: {
+        ...settings.support,
+        topics: (settings.support.topics || []).filter(t => t.active),
+        faqs: (settings.support.faqs || []).filter(f => f.active),
+      },
       // The reviewer login code is a secret: never sent to apps.
       otp: { length: settings.otp.length, expirySecs: settings.otp.expirySecs, resendSecs: settings.otp.resendSecs },
       blockContactSharing: moderation.blockContactSharing,

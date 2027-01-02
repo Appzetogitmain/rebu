@@ -16,6 +16,8 @@ import TargetsPage from '../pages/hosts/TargetsPage'
 import PerformancePage from '../pages/hosts/PerformancePage'
 import ApplicationsPage from '../pages/hosts/ApplicationsPage'
 import ApplicationReviewPage from '../pages/hosts/ApplicationReviewPage'
+import KycPage from '../pages/hosts/KycPage'
+import KycReviewPage from '../pages/hosts/KycReviewPage'
 import AgenciesPage from '../pages/hosts/AgenciesPage'
 import CallsPage from '../pages/activity/CallsPage'
 import LivesPage from '../pages/activity/LivesPage'
@@ -33,10 +35,12 @@ import HostLevelsPage from '../pages/monetization/HostLevelsPage'
 import SenderFramesPage from '../pages/monetization/SenderFramesPage'
 import VipPage from '../pages/monetization/VipPage'
 import StoreTasksPage from '../pages/monetization/StoreTasksPage'
+import ReferralsPage from '../pages/monetization/ReferralsPage'
 import BannersPage from '../pages/content/BannersPage'
 import NotificationsPage from '../pages/content/NotificationsPage'
 import PagesPage from '../pages/content/PagesPage'
 import AppSettingsPage from '../pages/settings/AppSettingsPage'
+import HostAppSettingsPage from '../pages/settings/HostAppSettingsPage'
 import AdminsPage from '../pages/settings/AdminsPage'
 import AuditPage from '../pages/settings/AuditPage'
 import DataChecksPage from '../pages/settings/DataChecksPage'
@@ -113,6 +117,8 @@ export default function AdminRoutes() {
         <Route path="host-targets/:id" element={g('host_targets', <TargetsPage />)} />
         <Route path="host-applications" element={g('applications', <ApplicationsPage />)} />
         <Route path="host-applications/:id" element={g('applications', <ApplicationReviewPage />)} />
+        <Route path="host-kyc" element={g('kyc', <KycPage />)} />
+        <Route path="host-kyc/:id" element={g('kyc', <KycReviewPage />)} />
         <Route path="agencies" element={g('agencies', <AgenciesPage />)} />
         <Route path="calls" element={g('calls', <CallsPage />)} />
         <Route path="lives" element={g('lives', <LivesPage />)} />
@@ -130,10 +136,12 @@ export default function AdminRoutes() {
         <Route path="monetization/frames" element={g('frames', <SenderFramesPage />)} />
         <Route path="monetization/vip" element={g('vip', <VipPage />)} />
         <Route path="monetization/store" element={g('store', <StoreTasksPage />)} />
+        <Route path="monetization/referrals" element={g('economy', <ReferralsPage />)} />
         <Route path="content/banners" element={g('banners', <BannersPage />)} />
         <Route path="content/notifications" element={g('notifications', <NotificationsPage />)} />
         <Route path="content/pages" element={g('pages', <PagesPage />)} />
         <Route path="settings" element={g('settings', <AppSettingsPage />)} />
+        <Route path="settings/host" element={g('host_settings', <HostAppSettingsPage />)} />
         <Route path="settings/admins" element={g('admins', <AdminsPage />)} />
         <Route path="settings/audit" element={g('audit', <AuditPage />)} />
         <Route path="data-checks" element={g('data_checks', <DataChecksPage />)} />

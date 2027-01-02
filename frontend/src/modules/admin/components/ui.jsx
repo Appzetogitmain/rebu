@@ -229,12 +229,13 @@ export function Textarea(props) {
   return <textarea className="a-textarea" {...props} />
 }
 
-export function Switch({ checked, onChange, disabled }) {
+export function Switch({ checked, onChange, disabled, label }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={!!checked}
+      aria-label={label}
       disabled={disabled}
       className={`a-switch ${checked ? 'on' : ''}`}
       onClick={() => onChange(!checked)}

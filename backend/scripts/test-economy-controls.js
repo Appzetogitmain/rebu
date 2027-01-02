@@ -32,6 +32,17 @@ async function call(method, path, token, body) {
 async function login(phone, code) {
   const s = await call('POST', '/auth/otp/send', null, { phone })
   const v = await call('POST', '/auth/otp/verify', null, { phone, code: code || s.body.devCode })
+  // A number REBU has never seen gets no account from OTP alone any more — it
+  // picks User or Host first. These tests all want ordinary users.
+  if (v.body?.stage === 'choose') {
+    const r = await call('POST', '/signup/user', v.body.signupToken, {
+      name: 'Test User',
+      gender: 'Male',
+      dob: '2000-01-01',
+      photos: ['https://example.com/photo.jpg'],
+    })
+    return r.body
+  }
   return v.body
 }
 const near = (a, b, eps = 0.011) => Math.abs(a - b) <= eps
@@ -99,8 +110,18 @@ await putCfg('economy', { ...orig.economy })
 section('Minimum withdrawal')
 r = await putCfg('economy', { ...orig.economy, minWithdraw: 5000 })
 ok(r.status === 200 && (await pub()).economy.minWithdraw === 5000, 'admin raises the minimum withdrawal to ₹5,000 (app sees it)')
-const pm = await call('POST', '/host/payout-methods', H, { kind: 'upi', upi: 'econtest@okaxis' })
-const methodId = pm.body.method?.id || (await call('GET', '/host/payout-methods', H)).body.items?.[0]?.id
+// She can only withdraw into the account an admin verified.
+await call('POST', '/host/kyc', H, {
+  aadhaarName: 'Test Host',
+  aadhaarNumber: '234567890124',
+  aadhaarFront: 'https://example.com/front.jpg',
+  aadhaarBack: 'https://example.com/back.jpg',
+  holder: 'Test Host',
+  account: '123456789012',
+  ifsc: 'HDFC0001234',
+})
+await call('POST', `/admin/kyc/${hostId}/verify`, admin, {})
+const methodId = (await call('GET', '/host/payout-methods', H)).body.items?.[0]?.id
 r = await call('POST', '/host/withdrawals', H, { amount: 500, methodId })
 ok(r.status === 400 && /5000/.test(r.body?.error?.message || ''), 'withdrawing ₹500 now fails with the new minimum', r.body)
 await putCfg('economy', { ...orig.economy })

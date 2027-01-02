@@ -8,6 +8,7 @@ import { Earning, Withdrawal } from '../earnings/earnings.models.js'
 import { Agency } from '../hosts/hosts.models.js'
 import { getConfig } from '../config/config.service.js'
 import { insufficientCoins, notFound } from '../../core/errors.js'
+import { activePctFor, payReferrer } from '../hosts/referral.service.js'
 
 const round2 = n => Math.round(n * 100) / 100
 
@@ -65,7 +66,7 @@ export async function creditCoins(userId, coins, { type, title, ref, meta } = {}
  * (`agencyBonus`, never more than REBU's commission). Suspended agencies get
  * nothing while suspended.
  */
-export function splitEarning({ source, coins, agency = null, level = 1, commissionPct = null }) {
+export function splitEarning({ source, coins, agency = null, level = 1, commissionPct = null, referralPct = 0 }) {
   const { economy, hostLevels } = getConfig()
   const discount = hostLevels.find(l => l.level === level)?.commissionDiscount || 0
   // An admin can set one host's commission (Admin → Hosts); it replaces the normal rate for paid earnings.
@@ -78,21 +79,39 @@ export function splitEarning({ source, coins, agency = null, level = 1, commissi
   const paysAgency = agency && agency.status !== 'suspended' && source !== 'bonus'
   const cut = paysAgency ? round2((share * (agency.cut ?? economy.agencyCut)) / 100) : 0
   const agencyBonus = paysAgency ? Math.min(commission, round2((gross * (agency.companyPct || 0)) / 100)) : 0
-  return { gross, commission, commissionPct: pct, agency: cut, agencyBonus, net: round2(share - cut) }
+  // The referral share comes out of the host's own share, like the agency cut,
+  // and never applies to REBU-funded bonuses or to a referral payment itself.
+  const paysReferrer = referralPct > 0 && source !== 'bonus' && source !== 'referral'
+  const referral = paysReferrer ? round2((share * referralPct) / 100) : 0
+  // Never let the two cuts together take more than the host's share.
+  const takeable = Math.min(round2(cut + referral), share)
+  const referralPaid = round2(Math.min(referral, Math.max(0, takeable - cut)))
+  return { gross, commission, commissionPct: pct, agency: cut, agencyBonus, referral: referralPaid, net: round2(share - cut - referralPaid) }
 }
 
 /** Credit a host for something a user paid for (or a bonus). */
 export async function recordEarning(hostId, { source, coins, from, fromName, minutes, detail, ref }, session) {
   return withTxn(async s => {
-    const host = await User.findById(hostId, { host: 1 }).session(s)
+    const host = await User.findById(hostId, { host: 1, name: 1, referral: 1 }).session(s)
     if (!host?.host?.approved) throw notFound('Host')
     const level = host.host.levelOverride || host.host.level
     const agency = host.host.agencyId ? await Agency.findById(host.host.agencyId, { cut: 1, companyPct: 1, status: 1 }).session(s).lean() : null
-    const split = splitEarning({ source, coins, agency, level, commissionPct: host.host.commissionPct ?? null })
+    // A referral payment must never itself be shared with a referrer, or the
+    // chain would pay itself in a loop; splitEarning ignores those sources too.
+    const referralPct = source === 'bonus' || source === 'referral' ? 0 : await activePctFor(host, s)
+    const split = splitEarning({ source, coins, agency, level, commissionPct: host.host.commissionPct ?? null, referralPct })
     const [e] = await Earning.create(
-      [{ host: hostId, source, coins, from, fromName, minutes, detail, ref, agencyId: host.host.agencyId, ...split }],
+      [{ host: hostId, source, coins, from, fromName, minutes, detail, ref, agencyId: host.host.agencyId, referredBy: host.referral?.referredBy || null, ...split }],
       { session: s },
     )
+    // Hand the cut straight to the referrer, in the same transaction: the host's
+    // share and the referrer's payment are written together or not at all.
+    if (split.referral > 0 && host.referral?.referredBy) {
+      await payReferrer(
+        { referrerId: host.referral.referredBy, amount: split.referral, hostId: host._id, hostName: host.host.displayName || host.name, kind: 'share', ref, creditCoins },
+        s,
+      )
+    }
     return e
   }, session)
 }
@@ -139,6 +158,7 @@ export async function hostBalance(hostId, session) {
       $group: {
         _id: null,
         withdrawn: { $sum: '$amount' },
+        paidOut: { $sum: { $cond: [{ $eq: ['$status', 'paid'] }, '$amount', 0] } },
         pending: { $sum: { $cond: [{ $in: ['$status', ['requested', 'processing']] }, '$amount', 0] } },
       },
     },
@@ -149,7 +169,10 @@ export async function hostBalance(hostId, session) {
   return {
     lifetime,
     onHold,
+    // `withdrawn` is everything reserved for payout (paid + still being paid);
+    // `paidOut` is only what actually reached the host's bank/UPI.
     withdrawn,
+    paidOut: round2(wd?.paidOut || 0),
     pendingPayout: round2(wd?.pending || 0),
     available: Math.max(0, round2(lifetime - onHold - withdrawn)),
   }

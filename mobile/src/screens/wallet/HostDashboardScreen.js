@@ -201,7 +201,9 @@ export default function HostDashboardScreen({ navigation }) {
             </View>
             <View>
               <Txt style={styles.heroSmallLabel}>Withdrawn</Txt>
-              <Txt style={styles.heroSmall}>{inr(balance.withdrawn)}</Txt>
+              <Txt style={styles.heroSmall}>
+                {inr(balance.paidOut ?? balance.withdrawn)}
+              </Txt>
             </View>
             <View>
               <Txt style={styles.heroSmallLabel}>Lifetime</Txt>

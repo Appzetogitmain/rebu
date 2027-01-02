@@ -124,11 +124,25 @@ const userSchema = new Schema(
       announcements: { type: Boolean, default: true },
     },
     host: { type: hostSchema, default: () => ({}) },
+    // Invite & refer. `code` is this account's own sharable code (the Host ID
+    // form: the last 6 of the id), stored so it can be looked up and kept
+    // unique. `referredBy` is who invited this account, locked in once.
+    referral: {
+      code: { type: String, uppercase: true, trim: true },
+      referredBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+      referredAt: Date,
+    },
   },
   { timestamps: true },
 )
 
 userSchema.index({ 'host.approved': 1, 'host.online': 1 })
+// A referral code must resolve to exactly one account. Only accounts that
+// actually hold a code are indexed: `sparse` alone is not enough, because it
+// still indexes an explicit null, and every account without a code would then
+// collide with the first.
+userSchema.index({ 'referral.code': 1 }, { unique: true, partialFilterExpression: { 'referral.code': { $type: 'string' } } })
+userSchema.index({ 'referral.referredBy': 1 })
 
 /** What the app may see about itself. */
 userSchema.methods.toSelf = function () {

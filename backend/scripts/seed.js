@@ -4,6 +4,8 @@ import { connectDb, disconnectDb } from '../src/config/db.js'
 import { loadConfig } from '../src/modules/config/config.service.js'
 import { Admin } from '../src/modules/admins/admin.model.js'
 import { User } from '../src/modules/users/user.model.js'
+import { HostKyc } from '../src/modules/hosts/hosts.models.js'
+import { syncPayoutMethods } from '../src/modules/hosts/kyc.service.js'
 
 await connectDb()
 await loadConfig()
@@ -76,6 +78,28 @@ for (const [name, city, img, video, voice, level] of HOSTS) {
     },
     { upsert: true },
   )
+}
+
+// Two KYC rows so the panel's Host KYC page has something to look at:
+// Aanya's is verified, Riya's is waiting to be checked.
+const KYC = [
+  ['9000000001', 'Aanya Deshmukh', '234567890124', '123456789012', 'HDFC0001234', 'HDFC Bank', 'aanya@okhdfc', 'verified'],
+  ['9000000002', 'Riya Kapoor', '345678901238', '987654321098', 'ICIC0004321', 'ICICI Bank', '', 'pending'],
+]
+for (const [phone, aName, aNum, acct, ifsc, bankName, upi, status] of KYC) {
+  const u = await User.findOne({ phone }, { _id: 1 })
+  if (!u || (await HostKyc.exists({ host: u._id }))) continue
+  const k = await HostKyc.create({
+    host: u._id,
+    aadhaar: { name: aName, number: aNum, last4: aNum.slice(-4), front: 'https://placehold.co/900x560?text=Aadhaar+front', back: 'https://placehold.co/900x560?text=Aadhaar+back' },
+    bank: { holder: aName, account: acct, last4: acct.slice(-4), ifsc, bankName },
+    upi,
+    status,
+    submittedAt: new Date(),
+    ...(status === 'verified' ? { reviewedBy: 'Seed', reviewedAt: new Date() } : {}),
+  })
+  // A verified host is paid into exactly these accounts.
+  if (status === 'verified') await syncPayoutMethods(k)
 }
 
 console.log(`[seed] admins ${ADMINS.length}, demo user ${demo.phone}, hosts ${HOSTS.length} (phones 9000000001–${9000000000 + HOSTS.length})`)

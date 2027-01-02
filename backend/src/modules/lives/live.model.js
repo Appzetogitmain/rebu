@@ -77,7 +77,9 @@ const liveSchema = new Schema(
     requests: [requestSchema],
     guests: [guestSchema],
     warnings: [{ message: String, by: String, at: Date }],
-    chat: [messageSchema],
+    chat: [messageSchema], // only the last CHAT_KEEP messages are kept
+    comments: { type: Number, default: 0 }, // lifetime text comments (chat[] is capped)
+    giftCount: { type: Number, default: 0 }, // lifetime gift units received (price x count)
     diamonds: { type: Number, default: 0 },
     gifters: [gifterSchema],
     followersAtStart: { type: Number, default: 0 },

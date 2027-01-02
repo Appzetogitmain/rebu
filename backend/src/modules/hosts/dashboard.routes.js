@@ -11,17 +11,19 @@ import { User, hostCategoryOf } from '../users/user.model.js'
 import { Call } from '../calls/call.model.js'
 import { Live } from '../lives/live.model.js'
 import { Agency, HostApplication } from './hosts.models.js'
-import { Earning, Withdrawal } from '../earnings/earnings.models.js'
+import { Earning } from '../earnings/earnings.models.js'
 import { hostBalance, splitEarning } from '../wallet/economy.service.js'
 import { getConfig } from '../config/config.service.js'
 import { hostLevel, istDayKey, istDayStart } from './hosts.service.js'
 import './availability.js' // working hours + auto-offline sweep
 import { HOST_RULE_PAGES } from './rulePages.js'
+import { ensureCode } from './referral.service.js'
 
 export const dashRoutes = Router()
 
 const r2 = n => Math.round((n || 0) * 100) / 100
 const oid = v => new mongoose.Types.ObjectId(String(v))
+const round2 = n => Math.round(n * 100) / 100
 export const hostIdOf = id => String(id).slice(-6).toUpperCase()
 const ageOf = dob => (dob ? Math.floor((Date.now() - new Date(dob)) / (365.25 * 864e5)) : null)
 const DAY = 864e5
@@ -228,6 +230,12 @@ dashRoutes.get(
   }),
 )
 
+// Gift units received in a live. `giftCount` counts units (a x5 gift is 5) but
+// only exists on lives recorded through recordLiveGift; the earnings ledger is
+// the authoritative record of gifts paid for. The larger of the two is the one
+// that isn't missing anything, so neither source can make the number too low.
+const giftsOf = (l, inc) => Math.max(l.giftCount || 0, inc.get(String(l._id))?.gifts || 0)
+
 // ---- 4  Live streaming sessions ----------------------------------------------
 dashRoutes.get(
   '/lives',
@@ -235,28 +243,34 @@ dashRoutes.get(
     const range = rangeOf(req.query)
     const p = paging(req.query)
     const q = { owner: req.user._id, mode: { $in: ['live', 'premium'] }, ...between('startedAt', range) }
+    // A session that is still running (or that ran past the end of the range)
+    // only counts up to now / the end of the range, so "Time live" can never
+    // show minutes from outside the period the host picked.
+    const cap = range.to ? Math.min(range.to.getTime(), Date.now()) : Date.now()
+    const secs = l => Math.max(0, (Math.min(l.endedAt ? new Date(l.endedAt).getTime() : cap, cap) - new Date(l.startedAt).getTime()) / 1000)
     const [lives, total, all, income] = await Promise.all([
-      Live.find(q, { title: 1, mode: 1, status: 1, startedAt: 1, endedAt: 1, peak: 1, uniqueViewers: 1, diamonds: 1, chat: 1, gifters: 1, ticket: 1 }).sort({ startedAt: -1 }).skip(p.skip).limit(p.limit).lean(),
+      Live.find(q, { title: 1, mode: 1, status: 1, startedAt: 1, endedAt: 1, peak: 1, uniqueViewers: 1, diamonds: 1, chat: 1, comments: 1, giftCount: 1, gifters: 1, ticket: 1 }).sort({ startedAt: -1 }).skip(p.skip).limit(p.limit).lean(),
       Live.countDocuments(q),
-      Live.find(q, { startedAt: 1, endedAt: 1, peak: 1, uniqueViewers: 1 }).lean(),
+      Live.find(q, { startedAt: 1, endedAt: 1, peak: 1, uniqueViewers: 1, giftCount: 1 }).lean(),
       Earning.aggregate([
         { $match: { host: req.user._id, status: { $ne: 'reversed' }, 'ref.kind': 'Live', ...between('createdAt', range) } },
         { $group: { _id: '$ref.id', net: { $sum: '$net' }, gifts: { $sum: { $cond: [{ $eq: ['$source', 'gift'] }, 1, 0] } } } },
       ]),
     ])
     const inc = new Map(income.map(x => [String(x._id), x]))
-    const secs = l => Math.max(0, ((l.endedAt ? new Date(l.endedAt) : new Date()) - new Date(l.startedAt)) / 1000)
     const totalSecs = all.reduce((n, l) => n + secs(l), 0)
+    const totalMinutes = Math.round(totalSecs / 60)
     res.json({
       range: range.range,
       stats: {
         sessions: all.length,
-        minutes: Math.round(totalSecs / 60),
-        hours: r2(totalSecs / 3600),
+        minutes: totalMinutes,
+        hours: Math.floor(totalMinutes / 60),
+        restMinutes: totalMinutes % 60,
         viewers: all.reduce((n, l) => n + (l.uniqueViewers?.length || 0), 0),
         peak: all.reduce((n, l) => Math.max(n, l.peak || 0), 0),
         income: r2(income.reduce((n, x) => n + x.net, 0)),
-        gifts: income.reduce((n, x) => n + x.gifts, 0),
+        gifts: all.reduce((n, l) => n + giftsOf(l, inc), 0),
       },
       ...paged(
         lives.map(l => ({
@@ -268,8 +282,8 @@ dashRoutes.get(
           minutes: Math.round(secs(l) / 60),
           viewers: l.uniqueViewers?.length || 0,
           peak: l.peak || 0,
-          comments: (l.chat || []).filter(m => m.kind !== 'gift').length,
-          gifts: inc.get(String(l._id))?.gifts || 0,
+          comments: Math.max(l.comments || 0, (l.chat || []).filter(m => m.kind !== 'gift').length),
+          gifts: giftsOf(l, inc),
           income: r2(inc.get(String(l._id))?.net),
           topGifters: (l.gifters || []).sort((a, b) => b.coins - a.coins).slice(0, 3).map(g => ({ name: g.name, coins: g.coins })),
         })),
@@ -373,9 +387,10 @@ dashRoutes.get(
   '/wallet',
   ah(async (req, res) => {
     const id = req.user._id
-    const [balance, today, week, month, all] = await Promise.all([
+    const [balance, today, yesterday, week, month, all] = await Promise.all([
       hostBalance(id),
       incomeBy(id, rangeOf({ range: 'today' })),
+      incomeBy(id, rangeOf({ range: 'yesterday' })),
       incomeBy(id, rangeOf({ range: 'week' })),
       incomeBy(id, rangeOf({ range: 'month' })),
       incomeBy(id, rangeOf({ range: 'all' })),
@@ -383,8 +398,11 @@ dashRoutes.get(
     const { economy } = getConfig()
     const rules = await earnRules(req.user)
     res.json({
-      balance: { total: balance.lifetime - balance.withdrawn, available: balance.available, pending: r2(balance.onHold + balance.pendingPayout), onHold: balance.onHold, pendingPayout: balance.pendingPayout, withdrawn: balance.withdrawn, lifetime: balance.lifetime },
+      // total = everything not yet paid out = available + pending, so the three
+      // numbers the app shows add up. `withdrawn` is money actually paid out.
+      balance: { total: r2(balance.lifetime - balance.paidOut), available: balance.available, pending: r2(balance.onHold + balance.pendingPayout), onHold: balance.onHold, pendingPayout: balance.pendingPayout, withdrawn: balance.paidOut, lifetime: balance.lifetime },
       today,
+      yesterday,
       week,
       month,
       all,
@@ -395,69 +413,91 @@ dashRoutes.get(
 )
 
 // ---- 7  Transactions (earnings + withdrawals in one list) ----------------------------
-const TX_TITLES = { video: 'Video call', voice: 'Audio call', chat: 'Messages', gift: 'Gift received', ticket: 'Live ticket', bonus: 'Bonus' }
+const TX_TITLES = { video: 'Video call', voice: 'Audio call', chat: 'Message', gift: 'Gift received', ticket: 'Live entry', bonus: 'Bonus' }
 const txId = (prefix, id) => `${prefix}${String(id).slice(-8).toUpperCase()}`
+/** What the host sees instead of the paying user's name. */
+const userCodeOf = id => (id ? `U${String(id).slice(-6).toUpperCase()}` : '')
+
+// The six tabs the host sees → what they match in the Earning ledger.
+// Bonuses and admin adjustments are NOT here: they live on the Withdrawals screen.
+const TX_EARN = ['voice', 'video', 'gift', 'chat', 'ticket']
+const TX_MATCH = {
+  all: { source: { $in: TX_EARN } },
+  voice: { source: 'voice' },
+  video: { source: 'video' },
+  // Gifts sent while the host was live, plus paid entry to a premium live.
+  live_gift: { $or: [{ source: 'gift', 'ref.kind': 'Live' }, { source: 'ticket' }] },
+  // Every other gift: in a call, in chat, or from her profile.
+  gift: { source: 'gift', 'ref.kind': { $ne: 'Live' } },
+  chat: { source: 'chat' },
+}
+// Calls are charged a minute at a time, so one call is many Earning rows.
+const GROUPED = { voice: 1, video: 1 }
+
+const txRow = e => ({
+  id: String(e._id),
+  txnId: txId('E', e._id),
+  kind: e.net < 0 ? 'debit' : 'credit',
+  type: e.source,
+  userCode: userCodeOf(e.from),
+  title: TX_TITLES[e.source] || 'Earning',
+  detail: [e.detail, e.minutes ? `${e.minutes} min` : null].filter(Boolean).join(' · '),
+  amount: r2(e.net),
+  // How this line was worked out (stored when it was earned, so later price changes don't alter it).
+  breakdown: { coins: e.coins || 0, gross: r2(e.gross), commission: r2(e.commission), commissionPct: e.commissionPct ?? null, agency: r2(e.agency), net: r2(e.net) },
+  status: e.status === 'review' ? 'on hold' : e.status === 'reversed' ? 'reversed' : 'completed',
+  at: e.createdAt,
+})
+
+/** One row per call: its minutes and what the host earned for the whole call. */
+async function callRows(match, p) {
+  const take = p.skip + p.limit
+  const base = [{ $match: match }, { $group: { _id: '$ref.id', from: { $first: '$from' }, source: { $first: '$source' }, minutes: { $sum: '$minutes' }, coins: { $sum: '$coins' }, gross: { $sum: '$gross' }, commission: { $sum: '$commission' }, agency: { $sum: '$agency' }, net: { $sum: '$net' }, pcts: { $addToSet: '$commissionPct' }, review: { $max: { $cond: [{ $eq: ['$status', 'review'] }, 1, 0] } }, at: { $min: '$createdAt' } } }]
+  const [out] = await Earning.aggregate([
+    ...base,
+    {
+      $facet: {
+        rows: [{ $sort: { at: -1 } }, { $skip: p.skip }, { $limit: p.limit }],
+        count: [{ $count: 'n' }],
+        totals: [{ $group: { _id: null, net: { $sum: '$net' }, minutes: { $sum: '$minutes' } } }],
+      },
+    },
+  ])
+  const rows = (out?.rows || []).map(g => ({
+    id: String(g._id || g.at),
+    txnId: txId('C', g._id || ''),
+    kind: 'credit',
+    type: g.source,
+    userCode: userCodeOf(g.from),
+    title: TX_TITLES[g.source],
+    detail: `${g.minutes || 0} min`,
+    amount: r2(g.net),
+    minutes: g.minutes || 0,
+    breakdown: { coins: g.coins || 0, gross: r2(g.gross), commission: r2(g.commission), commissionPct: g.pcts?.length === 1 ? g.pcts[0] : null, agency: r2(g.agency), net: r2(g.net), minutes: g.minutes || 0 },
+    status: g.review ? 'on hold' : 'completed',
+    at: g.at,
+  }))
+  const t = out?.totals?.[0]
+  return { rows, total: out?.count?.[0]?.n || 0, totals: { count: out?.count?.[0]?.n || 0, net: r2(t?.net), minutes: t?.minutes || 0 }, take }
+}
 
 dashRoutes.get(
   '/transactions',
   ah(async (req, res) => {
-    const f = parse(z.object({ filter: z.enum(['all', 'credit', 'debit', 'gift', 'call', 'bonus', 'withdrawal']).default('all') }), req.query)
+    const f = parse(z.object({ filter: z.enum(['all', 'voice', 'video', 'live_gift', 'gift', 'chat']).default('all') }), req.query)
     const p = paging(req.query)
-    const take = p.skip + p.limit
-    const eq = { host: req.user._id }
-    if (f.filter === 'gift') eq.source = 'gift'
-    if (f.filter === 'call') eq.source = { $in: ['video', 'voice'] }
-    if (f.filter === 'bonus') eq.source = 'bonus'
-    if (f.filter === 'credit') eq.net = { $gt: 0 }
-    if (f.filter === 'debit') eq.net = { $lt: 0 } // admin deductions
-    const wantEarn = f.filter !== 'withdrawal'
-    const wantWd = ['all', 'debit', 'withdrawal'].includes(f.filter)
-    const [earn, earnN, wd, wdN] = await Promise.all([
-      wantEarn ? Earning.find(eq).sort({ createdAt: -1 }).limit(take).lean() : [],
-      wantEarn ? Earning.countDocuments(eq) : 0,
-      wantWd ? Withdrawal.find({ host: req.user._id }).sort({ createdAt: -1 }).limit(take).lean() : [],
-      wantWd ? Withdrawal.countDocuments({ host: req.user._id }) : 0,
+    const match = { host: req.user._id, ...TX_MATCH[f.filter] }
+    if (GROUPED[f.filter]) {
+      const g = await callRows(match, p)
+      return res.json({ filter: f.filter, totals: g.totals, ...paged(g.rows, g.total, p) })
+    }
+    const [rows, total, sum] = await Promise.all([
+      Earning.find(match).sort({ createdAt: -1 }).skip(p.skip).limit(p.limit).lean(),
+      Earning.countDocuments(match),
+      Earning.aggregate([{ $match: match }, { $group: { _id: null, net: { $sum: '$net' }, minutes: { $sum: '$minutes' } } }]),
     ])
-    const rows = [
-      ...earn.map(e => ({
-        id: String(e._id),
-        txnId: txId('E', e._id),
-        kind: e.net < 0 ? 'debit' : 'credit',
-        type: e.source,
-        title: e.net < 0 ? 'Deducted by REBU' : e.source === 'bonus' && e.fromName !== 'REBU' && !e.from ? (e.detail || 'Bonus') : TX_TITLES[e.source] || 'Earning',
-        detail: [e.fromName && e.source !== 'bonus' ? `From ${e.fromName}` : null, e.detail, e.minutes ? `${e.minutes} min` : null].filter(Boolean).join(' · '),
-        amount: r2(e.net),
-        // How this line was worked out (stored when it was earned, so later price changes don't alter it).
-        breakdown: { coins: e.coins || 0, gross: r2(e.gross), commission: r2(e.commission), commissionPct: e.commissionPct ?? null, agency: r2(e.agency), net: r2(e.net) },
-        status: e.status === 'review' ? 'on hold' : e.status === 'reversed' ? 'reversed' : 'completed',
-        at: e.createdAt,
-      })),
-      ...wd.map(w => ({
-        id: String(w._id),
-        txnId: txId('W', w._id),
-        kind: 'debit',
-        type: 'withdrawal',
-        title: 'Withdrawal',
-        detail: [w.method?.label, w.utr ? `UTR ${w.utr}` : null, w.note].filter(Boolean).join(' · '),
-        amount: -r2(w.amount),
-        breakdown: {
-          amount: r2(w.amount),
-          tds: r2(w.tds ?? 0),
-          tdsPct: w.tdsPct ?? 0,
-          transferFee: r2(w.transferFee ?? 0),
-          transferFeePct: w.transferFeePct ?? 0,
-          fee: r2(w.fee),
-          net: r2(w.net),
-          method: w.method?.label || '',
-          utr: w.utr || '',
-        },
-        status: w.status === 'requested' ? 'pending' : w.status === 'paid' ? 'paid' : w.status,
-        at: w.createdAt,
-      })),
-    ]
-      .sort((a, b) => new Date(b.at) - new Date(a.at))
-      .slice(p.skip, take)
-    res.json({ filter: f.filter, ...paged(rows, earnN + wdN, p) })
+    const totals = { count: total, net: r2(sum[0]?.net), minutes: sum[0]?.minutes || 0 }
+    res.json({ filter: f.filter, totals, ...paged(rows.map(txRow), total, p) })
   }),
 )
 
@@ -526,7 +566,7 @@ export async function performanceOf(hostUser, periodIn) {
       { $match: { host: id, createdAt: { $gte: from }, status: { $ne: 'reversed' } } },
       { $group: { _id: dayExpr('$createdAt'), net: { $sum: '$net' }, gifts: { $sum: { $cond: [{ $eq: ['$source', 'gift'] }, 1, 0] } } } },
     ]),
-    Live.find({ owner: id, startedAt: { $gte: from } }, { startedAt: 1, endedAt: 1 }).lean(),
+    Live.find({ owner: id, mode: { $in: ['live', 'premium'] }, startedAt: { $gte: from } }, { startedAt: 1, endedAt: 1 }).lean(),
     Call.find({ host: id, rating: { $gt: 0 } }, { rating: 1, createdAt: 1, caller: 1, type: 1 }).sort({ createdAt: -1 }).limit(10).populate('caller', 'name').lean(),
   ])
   const series = Array.from({ length: days }, (_, i) => {
@@ -540,7 +580,7 @@ export async function performanceOf(hostUser, periodIn) {
       videoCalls: c('video')?.n || 0,
       minutes: (c('voice')?.minutes || 0) + (c('video')?.minutes || 0),
       lives: ls.length,
-      liveMinutes: Math.round(ls.reduce((n, l) => n + ((l.endedAt ? new Date(l.endedAt) : new Date()) - new Date(l.startedAt)) / 60000, 0)),
+      liveMinutes: Math.round(ls.reduce((n, l) => n + Math.max(0, (Math.min(l.endedAt ? new Date(l.endedAt).getTime() : Date.now(), Date.now()) - new Date(l.startedAt).getTime()) / 60000), 0)),
       gifts: e?.gifts || 0,
       earnings: r2(e?.net),
     }
@@ -710,4 +750,49 @@ dashRoutes.patch(
 )
 
 // ---- 19  Rules & guidelines (pages edited in Admin → Pages & policies) -----------------------------
+// ---- 18. Invite & refer ------------------------------------------------
+// Her code, the people who used it, and what they have paid her so far.
+dashRoutes.get(
+  '/referrals',
+  ah(async (req, res) => {
+    const me = await User.findById(req.user._id, { referral: 1, name: 1 })
+    const { referral } = getConfig()
+    // Older hosts were approved before codes were stored; give them one now.
+    if (!me.referral?.code) {
+      await ensureCode(me)
+      await me.save()
+    }
+    const id = oid(req.user._id)
+    const [people, earned] = await Promise.all([
+      User.find({ 'referral.referredBy': id }, { name: 1, photos: 1, 'host.approved': 1, 'host.displayName': 1, 'host.photos': 1, 'referral.referredAt': 1, createdAt: 1 })
+        .sort({ 'referral.referredAt': -1 })
+        .limit(100)
+        .lean(),
+      Earning.aggregate([
+        { $match: { host: id, source: 'referral', status: { $ne: 'reversed' } } },
+        { $group: { _id: null, total: { $sum: '$net' } } },
+      ]),
+    ])
+    res.json({
+      code: me.referral?.code || hostIdOf(req.user._id),
+      enabled: !!referral.enabled,
+      // What the host is promised, so the screen never hardcodes the numbers.
+      terms: {
+        signupBonus: referral.hostSignupBonus,
+        earningPct: referral.earningPct,
+        minHostEarnings: referral.minHostEarnings,
+      },
+      earnings: round2(earned[0]?.total || 0),
+      count: people.length,
+      people: people.map(p => ({
+        id: String(p._id),
+        name: p.host?.displayName || p.name || 'REBU user',
+        photo: p.host?.photos?.[0] || p.photos?.[0] || null,
+        isHost: !!p.host?.approved,
+        joinedAt: p.referral?.referredAt || p.createdAt,
+      })),
+    })
+  }),
+)
+
 dashRoutes.get('/rules', ah(async (req, res) => res.json({ pages: HOST_RULE_PAGES.map(p => ({ slug: p.slug, title: p.title })) })))

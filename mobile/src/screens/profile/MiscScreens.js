@@ -20,6 +20,7 @@ import { colors, fonts, radius, spacing } from '../../theme';
 import { takePhoto } from '../../utils/camera';
 import { del, get, post, uploadImage } from '../../api/client';
 import { toAppHost } from '../../api/hosts';
+import { supportFor } from '../../utils/appSettings';
 import { useApp } from '../../context/AppContext';
 import Screen from '../../components/Screen';
 import Header from '../../components/Header';
@@ -431,6 +432,29 @@ export function VerificationScreen({ navigation }) {
 }
 
 /* ---------- Dynamic content pages (managed from admin panel) ---------- */
+
+/**
+ * Help & support, as the admin panel writes it (App settings → Help & support,
+ * the questions tagged for users). Contact details are the one shared set.
+ * Returns null when nothing is set up, so the bundled copy below is used.
+ */
+function helpFromSettings(config) {
+  const s = supportFor(config, 'user');
+  const wa = String(s.whatsapp || '').replace(/\D/g, '');
+  const contact = [
+    s.email ? `Email ${s.email}` : '',
+    wa ? `WhatsApp +${wa}` : '',
+    s.hours ? `(${s.hours})` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const sections = [
+    ...s.faqs.map(f => [f.q, f.a]),
+    contact ? ['Contact us', [contact, s.note].filter(Boolean).join('\n')] : null,
+  ].filter(Boolean);
+  return sections.length ? { title: 'Help & support', sections } : null;
+}
+
 const CONTENT = {
   help: {
     title: 'Help & support',
@@ -441,7 +465,7 @@ const CONTENT = {
       ],
       [
         'How do I become a host?',
-        'Hosting is open to women only. Go to Profile → Become a host, complete verification and join an agency or apply directly. Hosts earn from calls, chats and gifts.',
+        'Anyone 18+ can apply. Go to Profile → Become a host, complete verification and join an agency or apply directly. Hosts earn from calls, chats and gifts.',
       ],
       [
         'When are withdrawals processed?',
@@ -598,6 +622,7 @@ function toSections(title, body) {
 
 export function ContentScreen({ route }) {
   const slug = route.params?.page || 'help';
+  const { config } = useApp();
   const [remote, setRemote] = useState(null);
   useFocusEffect(
     useCallback(() => {
@@ -606,7 +631,12 @@ export function ContentScreen({ route }) {
         .catch(() => setRemote(null)); // not published yet → bundled copy
     }, [slug]),
   );
-  const local = CONTENT[slug] || CONTENT.help;
+  // Help comes from App settings when the admin has set it up; the bundled copy
+  // is the fallback. A page published in Pages & policies still wins over both.
+  const local =
+    (slug === 'help' ? helpFromSettings(config) : null) ||
+    CONTENT[slug] ||
+    CONTENT.help;
   const page = remote
     ? {
         title: remote.title,

@@ -8,7 +8,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { Hand, Phone, Pin, Search, SquarePen } from 'lucide-react-native';
+import { Phone, Pin, Search, SquarePen } from 'lucide-react-native';
 import { colors, fonts, spacing } from '../../theme';
 import { useFocusEffect } from '@react-navigation/native';
 import { del, get, patch as apiPatch } from '../../api/client';
@@ -20,7 +20,6 @@ import Screen from '../../components/Screen';
 import Txt from '../../components/Txt';
 import Input from '../../components/Input';
 import { LogoMark } from '../../components/Logo';
-import { CoinIcon } from '../../components/CoinPill';
 import { TopBar } from '../../components/Live';
 import { useSecureScreen } from '../../utils/secure';
 import { hapticHeavy } from '../../utils/haptics';
@@ -99,7 +98,7 @@ function Row({
 
 export default function ChatListScreen({ navigation }) {
   useSecureScreen();
-  const { following, greeted, toggleFollow, unread, setChatUnread } = useApp();
+  const { following, toggleFollow, unread, setChatUnread, isHost } = useApp();
   const [items, setItems] = useState([]);
   const hosts = useHosts();
 
@@ -168,16 +167,6 @@ export default function ChatListScreen({ navigation }) {
       ],
     );
 
-  const chatIds = items.map(c => c.userId);
-  const suggested = hosts.filter(h => !chatIds.includes(h.id));
-
-  const sayHi = h => {
-    navigation.navigate('ChatRoom', {
-      chat: { userId: h.id, name: h.name, photo: h.photo, online: h.online },
-      greet: !greeted.includes(h.id),
-    });
-  };
-
   return (
     <Screen>
       <TopBar
@@ -192,14 +181,17 @@ export default function ChatListScreen({ navigation }) {
             >
               <Phone size={23} color={colors.ink} strokeWidth={1.9} />
             </Pressable>
-            <Pressable
-              onPress={() =>
-                navigation.navigate('HostList', { list: 'online' })
-              }
-              hitSlop={8}
-            >
-              <SquarePen size={24} color={colors.ink} strokeWidth={1.9} />
-            </Pressable>
+            {/* Hosts get the coins pill here instead (shared top bar). */}
+            {isHost ? null : (
+              <Pressable
+                onPress={() =>
+                  navigation.navigate('HostList', { list: 'online' })
+                }
+                hitSlop={8}
+              >
+                <SquarePen size={24} color={colors.ink} strokeWidth={1.9} />
+              </Pressable>
+            )}
           </View>
         }
       />
@@ -221,7 +213,7 @@ export default function ChatListScreen({ navigation }) {
         contentContainerStyle={styles.list}
         ListHeaderComponent={
           <>
-            {spotlight && !term ? (
+            {spotlight && !term && !isHost ? (
               <Pressable
                 style={styles.banner}
                 onPress={() =>
@@ -244,7 +236,7 @@ export default function ChatListScreen({ navigation }) {
               </Pressable>
             ) : null}
 
-            {!term ? (
+            {!term && !isHost ? (
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -319,53 +311,6 @@ export default function ChatListScreen({ navigation }) {
           >
             No chats here.
           </Txt>
-        }
-        ListFooterComponent={
-          filter === 'All' && !term && suggested.length ? (
-            <>
-              <Txt style={styles.suggestTitle}>Suggested hosts</Txt>
-              {suggested.map((h, i) => (
-                <Row
-                  key={h.id}
-                  photo={h.photo}
-                  online={h.online}
-                  title={`${h.name} ${h.emoji || ''}`}
-                  sub={
-                    h.online
-                      ? 'Open for chatting'
-                      : `${h.city} · ${h.languages?.[0] || ''}`
-                  }
-                  onPress={() =>
-                    navigation.navigate('HostProfile', { host: h })
-                  }
-                  right={
-                    i === 0 && h.online && h.videoOn !== false ? (
-                      <Pressable
-                        style={styles.outlineBtn}
-                        onPress={() =>
-                          navigation.navigate('Call', { user: h, video: true })
-                        }
-                      >
-                        <Txt style={styles.outlineText}>Call</Txt>
-                        <CoinIcon size={14} />
-                        <Txt style={styles.outlineText}>{h.videoRate}/min</Txt>
-                      </Pressable>
-                    ) : (
-                      <Pressable
-                        style={styles.outlineBtn}
-                        onPress={() => sayHi(h)}
-                      >
-                        <Hand size={16} color={colors.ink} />
-                        <Txt style={styles.outlineText}>
-                          {greeted.includes(h.id) ? 'Chat' : 'Say Hi'}
-                        </Txt>
-                      </Pressable>
-                    )
-                  }
-                />
-              ))}
-            </>
-          ) : null
         }
         renderItem={({ item }) => (
           <Row
@@ -546,27 +491,4 @@ const styles = StyleSheet.create({
   },
   badgeText: { fontFamily: fonts.bold, fontSize: 11, color: colors.white },
   empty: { paddingVertical: 30 },
-  suggestTitle: {
-    fontFamily: fonts.medium,
-    fontSize: 15,
-    color: colors.textMuted,
-    paddingHorizontal: spacing.md,
-    marginTop: 18,
-    marginBottom: 2,
-  },
-  outlineBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 16,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-  },
-  outlineText: {
-    fontFamily: fonts.semibold,
-    fontSize: 14.5,
-    color: colors.ink,
-  },
 });

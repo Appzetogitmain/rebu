@@ -3,7 +3,8 @@
 import { User } from '../users/user.model.js'
 import { Agency, HostApplication } from './hosts.models.js'
 import { getConfig } from '../config/config.service.js'
-import { levelForGifts, recordEarning, withTxn } from '../wallet/economy.service.js'
+import { creditCoins, levelForGifts, recordEarning, withTxn } from '../wallet/economy.service.js'
+import { ensureCode, payReferrer, resolveCode } from './referral.service.js'
 import { toUser } from '../../core/realtime.js'
 import { notify } from '../notifications/notifications.js'
 import { badRequest, conflict, notFound } from '../../core/errors.js'
@@ -62,6 +63,46 @@ export async function applicationFlags({ agencyCode, bio, dob }) {
 
 const appId = app => app?._id || app
 
+/** Fill in what an account doesn't have yet; never overwrite her own profile. */
+function fillProfile(user, d) {
+  if (!user.name) user.name = d.name
+  if (!user.gender) user.gender = d.gender
+  if (!user.dob) user.dob = d.dob
+  if (!user.city) user.city = d.city
+  if (!user.photos?.length) user.photos = d.photos
+  user.profileDone = true
+}
+
+/**
+ * The account an application belongs to, created here if it has none. Someone
+ * who chose "Host" right after verifying her number has no REBU account while
+ * the application waits — approval is what creates it, seeded from her form so
+ * she can sign in the moment she is told. `a` is left pointing at the account.
+ */
+async function applicantUser(a, s) {
+  if (a.user) {
+    const u = await User.findById(a.user).session(s)
+    if (!u) throw notFound('User')
+    return u
+  }
+  if (!a.phone) throw notFound('User')
+  let user = await User.findOne({ phone: a.phone }).session(s)
+  if (user) {
+    // The number picked up an account while the application waited (signed in
+    // as a user, or was registered by an admin). One number is one account, so
+    // that one becomes the host instead of a second being created.
+    fillProfile(user, a)
+  } else {
+    ;[user] = await User.create(
+      [{ phone: a.phone, name: a.name, gender: a.gender, dob: a.dob, city: a.city, photos: a.photos, profileDone: true, fixedOtp: !!getConfig().settings.otp.fixedCode }],
+      { session: s },
+    )
+  }
+  a.user = user._id
+  await a.save({ session: s })
+  return user
+}
+
 /**
  * Approve a pending application: makes the user a level-1 host and pays the
  * welcome bonus, all in one transaction. Throws 409 if it isn't pending.
@@ -75,8 +116,7 @@ export async function approveApplication(app, reviewerName) {
       { returnDocument: 'after', session: s },
     )
     if (!a) throw conflict('This application has already been reviewed.')
-    const user = await User.findById(a.user).session(s)
-    if (!user) throw notFound('User')
+    const user = await applicantUser(a, s)
     if (user.host?.approved) throw conflict('This user is already a host.')
 
     const cap = levelCap(1)
@@ -103,6 +143,25 @@ export async function approveApplication(app, reviewerName) {
     if (economy.welcomeBonusCoins > 0) {
       await recordEarning(user._id, { source: 'bonus', coins: economy.welcomeBonusCoins, detail: 'New host welcome bonus' }, s)
     }
+
+    // Invite & refer. She gets her own code now that she is a host, and the
+    // code she applied with is locked to her account for good. Binding it here
+    // rather than at application means a rejected application pays nobody.
+    await ensureCode(user, s)
+    const referral = getConfig().referral
+    if (referral.enabled && a.referralCode && !user.referral?.referredBy) {
+      const referrer = await resolveCode(a.referralCode, user._id, s)
+      if (referrer) {
+        user.referral = { ...(user.referral?.toObject?.() ?? user.referral ?? {}), referredBy: referrer._id, referredAt: new Date() }
+        if (referral.hostSignupBonus > 0) {
+          await payReferrer(
+            { referrerId: referrer._id, amount: referral.hostSignupBonus, hostId: user._id, hostName: a.name, kind: 'signup', creditCoins },
+            s,
+          )
+        }
+      }
+    }
+    await user.save({ session: s })
     return a
   })
   toUser(out.user, 'host:application', { status: 'approved', reasons: [] })
@@ -120,7 +179,7 @@ export async function approveApplication(app, reviewerName) {
 export async function registerHost(d, reviewerName) {
   const { economy, settings } = getConfig()
   const rules = settings.hostApply || {}
-  if (rules.womenOnly !== false && d.gender !== 'Female') throw badRequest('Only women can be hosts (App settings → Hosts → Women only).')
+  if (rules.womenOnly === true && d.gender !== 'Female') throw badRequest('Only women can be hosts (Host app settings → Who may host → Women only).')
   if (ageOn(d.dob) < (rules.minAge || 18)) throw badRequest(`Hosts must be at least ${rules.minAge || 18}.`)
   const out = await withTxn(async s => {
     let user = await User.findOne({ phone: d.phone }).session(s)
@@ -136,13 +195,7 @@ export async function registerHost(d, reviewerName) {
     if (!user) {
       ;[user] = await User.create([{ phone: d.phone, name: d.name, gender: d.gender, dob: d.dob, city: d.city, photos: d.photos, profileDone: true }], { session: s })
     } else {
-      // Fill in what her account doesn't have yet; never overwrite her own profile.
-      if (!user.name) user.name = d.name
-      if (!user.gender) user.gender = d.gender
-      if (!user.dob) user.dob = d.dob
-      if (!user.city) user.city = d.city
-      if (!user.photos?.length) user.photos = d.photos
-      user.profileDone = true
+      fillProfile(user, d)
     }
     const [a] = await HostApplication.create(
       [
@@ -203,7 +256,11 @@ export async function rejectApplication(app, reasons, reviewerName) {
     { returnDocument: 'after' },
   )
   if (!a) throw conflict('This application has already been reviewed.')
-  toUser(a.user, 'host:application', { status: 'rejected', reasons: a.reasons })
-  notify(a.user, { kind: 'host', title: 'Host application not approved', body: (a.reasons || [])[0] || 'See the details and apply again.', deeplink: 'rebu://host/status', push: 'always' })
+  // A 'signup' applicant has no account to reach yet: she sees the reasons on
+  // the review screen next time she signs in with her number.
+  if (a.user) {
+    toUser(a.user, 'host:application', { status: 'rejected', reasons: a.reasons })
+    notify(a.user, { kind: 'host', title: 'Host application not approved', body: (a.reasons || [])[0] || 'See the details and apply again.', deeplink: 'rebu://host/status', push: 'always' })
+  }
   return a
 }

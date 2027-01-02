@@ -443,16 +443,36 @@ check('remove the test sub-admin', (await sup.del(`/api/admin/admins/${subId}`))
 for (const role of [vipRole, audRole]) await sup.del(`/api/admin/admins/roles/${role.id}`)
 check('test roles cleaned up', !(await sup.get('/api/admin/admins/roles')).data.items.some(x => x.name.endsWith(TAG)))
 
-// Hosting is women-only: an application from a man can't be approved.
+// Hosting is open to every gender: a man's application approves like any other.
 const { HostApplication } = await import('../src/modules/hosts/hosts.models.js')
 const maleApp = await HostApplication.create({
   user: u1._id, name: 'Test Applicant', gender: 'Male', dob: new Date('1998-01-01'),
   languages: ['Hindi'], photos: ['https://i.pravatar.cc/800?img=3'], rates: { video: 40, voice: 20 }, status: 'pending',
 })
 r = await sup.post(`/api/admin/applications/${maleApp._id}/approve`)
-check('male application can’t be approved (women only) → 400', r.status === 400, r.data)
-check('…and it stays pending', (await HostApplication.findById(maleApp._id)).status === 'pending')
+check('male application approves → 200 (hosting is open to every gender)', r.status === 200, r.data)
+check('…and he is a host', (await User.findById(u1._id)).host?.approved === true)
 await HostApplication.deleteOne({ _id: maleApp._id })
+await User.updateOne({ _id: u1._id }, { $set: { host: {} } })
+
+// An application with no account behind it: someone who picked "Host" straight
+// after OTP. Approving it is what creates her REBU account.
+const NEWHOST = '9876512399'
+await User.deleteOne({ phone: NEWHOST })
+await HostApplication.deleteMany({ phone: NEWHOST })
+const signupApp = await HostApplication.create({
+  phone: NEWHOST, user: null, source: 'signup', name: 'Signup Host', gender: 'Other', dob: new Date('1998-01-01'),
+  languages: ['Hindi'], photos: ['https://i.pravatar.cc/800?img=9'], rates: { video: 40, voice: 20 }, status: 'pending',
+})
+r = await sup.get(`/api/admin/applications/${signupApp._id}`)
+check('review page shows the number and no account yet', r.status === 200 && r.data.application.phone === NEWHOST && r.data.application.user === null, r.data?.application)
+r = await sup.post(`/api/admin/applications/${signupApp._id}/approve`)
+check('approving a sign-up application → 200', r.status === 200, r.data)
+const madeHost = await User.findOne({ phone: NEWHOST })
+check('…the account is created by the approval, as an active level-1 host', madeHost?.host?.approved && madeHost.host.status === 'active' && madeHost.host.level === 1 && madeHost.profileDone && madeHost.name === 'Signup Host', madeHost?.host)
+check('…and the application now points at it', String((await HostApplication.findById(signupApp._id)).user) === String(madeHost._id))
+await HostApplication.deleteMany({ phone: NEWHOST })
+await User.deleteOne({ phone: NEWHOST })
 
 // ---- Agency commissions + WhatsApp host registration ------------------------
 console.log('\nagency commissions + WhatsApp registration')
@@ -475,7 +495,7 @@ console.log('\nagency commissions + WhatsApp registration')
   r = await sup.post('/api/admin/hosts/register', { ...form, confirmed: false })
   check('register without the "checked" tick → 400', r.status === 400)
   r = await sup.post('/api/admin/hosts/register', { ...form, phone: '9876512346', gender: 'Male' })
-  check('register a man (women only) → 400', r.status === 400)
+  check('register a man → 201 (hosting is open to every gender)', r.status === 201, r.data)
   r = await sup.post('/api/admin/hosts/register', { ...form, phone: '9876512347', dob: '2012-01-01' })
   check('register under 18 → 400', r.status === 400)
   r = await sup.post('/api/admin/hosts/register', form)
@@ -541,7 +561,11 @@ console.log('\nhost registration links')
   r = await call('GET', '/api/join/nosuchtoken')
   check('unknown link → 404', r.status === 404)
   r = await call('GET', `/api/join/${inv.token}`)
-  check('form data: masked number, agency, rules, allowed prices', r.status === 200 && r.data.phone.endsWith('2360') && !r.data.phone.includes('98765') && (!star || r.data.agency?.code === star.code) && r.data.rates.video.length > 0, r.data)
+  check(
+    'form data: masked number, agency, rules, allowed prices, open to every gender',
+    r.status === 200 && r.data.phone.endsWith('2360') && !r.data.phone.includes('98765') && (!star || r.data.agency?.code === star.code) && r.data.rates.video.length > 0 && r.data.rules.womenOnly === false,
+    r.data,
+  )
   const rates = { video: r.data.rates.video[0], voice: r.data.rates.voice[0] }
   // 1x1 PNG
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
@@ -551,8 +575,6 @@ console.log('\nhost registration links')
     name: 'Meena', gender: 'Female', dob: '2000-03-04', city: 'Indore', languages: ['Hindi'], bio: 'Love music',
     photos: [up.url], selfie: up.url, id: { type: 'Aadhaar', last4: '1122', photo: up.url }, rates, agencyCode: 'IGNORED',
   }
-  r = await call('POST', `/api/join/${inv.token}/submit`, { body: { ...form, gender: 'Male' } })
-  check('man → 403 (women only)', r.status === 403)
   r = await call('POST', `/api/join/${inv.token}/submit`, { body: { ...form, dob: '2012-01-01' } })
   check('under 18 → 400', r.status === 400)
   r = await call('POST', `/api/join/${inv.token}/submit`, { body: form })

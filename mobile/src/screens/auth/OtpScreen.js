@@ -24,16 +24,29 @@ export default function OtpScreen({ navigation, route }) {
     if (busy) return;
     setBusy(true);
     try {
-      const { token, user } = await post('/auth/otp/verify', {
-        phone,
-        code: value,
-      });
+      const r = await post('/auth/otp/verify', { phone, code: value });
       Keyboard.dismiss();
-      if (user.profileDone) {
-        await startSession(token, user);
+      // `stage` says what REBU already knows about this number.
+      if (r.stage === 'host_review') {
+        // A host application waiting or refused: there is no account to open
+        // until the team decides, so she sees where it stands.
+        navigation.replace('HostPending', {
+          phone,
+          signupToken: r.signupToken,
+          application: r.application,
+        });
+      } else if (r.stage === 'choose') {
+        // A number REBU has never seen: User or Host.
+        navigation.replace('RoleChoice', {
+          phone,
+          signupToken: r.signupToken,
+          application: r.application,
+        });
+      } else if (r.stage === 'profile') {
+        // An account that never finished its profile: pick up where it stopped.
+        navigation.navigate('ProfileSetup', { token: r.token, user: r.user });
       } else {
-        // New account: finish the profile first, then enter the app.
-        navigation.navigate('ProfileSetup', { token, user });
+        await startSession(r.token, r.user);
       }
     } catch (e) {
       setError(e.message);

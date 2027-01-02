@@ -8,7 +8,7 @@ import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
 import { z } from 'zod'
 import { ah, paged, paging, parse } from '../../core/http.js'
-import { ApiError, badRequest, conflict, notFound } from '../../core/errors.js'
+import { ApiError, badRequest, conflict, notFound, rateLimited } from '../../core/errors.js'
 import { requireAdmin } from '../../core/auth.js'
 import { toAdmins } from '../../core/realtime.js'
 import { Admin } from '../admins/admin.model.js'
@@ -19,6 +19,7 @@ import { imageUpload } from '../uploads/uploads.routes.js'
 import { Agency, HostApplication, HostInvite } from './hosts.models.js'
 import { ageOn, applicationFlags, levelCap } from './hosts.service.js'
 import { applicationSchema, checkRates } from './host.routes.js'
+import { validateCode } from './referral.service.js'
 
 const DAY = 864e5
 const MAX_UPLOADS = 15 // photos + selfie + ID, with a few retries
@@ -115,7 +116,7 @@ invitesAdmin.post(
 
 // ---- Public: the web form behind the link --------------------------------------
 export const joinRoutes = Router()
-const joinLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false })
+const joinLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false, handler: rateLimited('attempts') })
 joinRoutes.use(joinLimiter)
 
 const GONE = {
@@ -145,7 +146,7 @@ joinRoutes.get(
       phone: maskPhone(inv.phone),
       agency: agency ? { name: agency.name, code: agency.code } : null,
       expiresAt: inv.expiresAt,
-      rules: { minAge: rules.minAge || 18, womenOnly: rules.womenOnly !== false, requireSelfie: !!rules.requireSelfie, requireId: !!rules.requireId, idTypes: rules.idTypes || [] },
+      rules: { minAge: rules.minAge || 18, womenOnly: rules.womenOnly === true, requireSelfie: !!rules.requireSelfie, requireId: !!rules.requireId, idTypes: rules.idTypes || [] },
       rates: { video: rateTiers.video.filter(r => r <= cap), voice: rateTiers.voice.filter(r => r <= cap) },
     })
   }),
@@ -171,7 +172,7 @@ joinRoutes.post(
     const { settings } = getConfig()
     const rules = settings.hostApply || {}
     const data = parse(applicationSchema().extend({ city: z.string().trim().min(2).max(60), agencyCode: z.string().trim().toUpperCase().max(20).optional().nullable() }), req.body)
-    if (rules.womenOnly !== false && data.gender !== 'Female') throw new ApiError(403, 'women_only', 'Hosting on REBU is open to women only.')
+    if (rules.womenOnly === true && data.gender !== 'Female') throw new ApiError(403, 'women_only', 'Hosting on REBU is open to women only.')
     if (ageOn(data.dob) < (rules.minAge || 18)) throw badRequest(`You must be ${rules.minAge || 18} or older to host.`)
     checkRates(data.rates, 1)
     // The admin's agency choice wins over anything typed in the form.
@@ -201,7 +202,10 @@ joinRoutes.post(
     // Claim the link atomically, so a double submit can't create two applications.
     const claimed = await HostInvite.findOneAndUpdate({ _id: inv._id, status: 'open' }, { status: 'used', usedAt: new Date() }, { returnDocument: 'after' })
     if (!claimed) throw new ApiError(410, 'link_used', GONE.used)
-    const app = await HostApplication.create({ ...data, agencyCode, user: user._id, flags, status: 'pending', source: 'link', inviteId: inv._id })
+    // A referral code typed into the web form counts too; it is bound at approval.
+    const referrer = await validateCode(data.referralCode, user._id)
+    if (referrer) flags.push('Applied with a referral code')
+    const app = await HostApplication.create({ ...data, agencyCode, referralCode: referrer ? data.referralCode : undefined, user: user._id, flags, status: 'pending', source: 'link', inviteId: inv._id })
     await HostInvite.updateOne({ _id: inv._id }, { applicationId: app._id })
     toAdmins('application:new', { id: String(app._id), name: app.name })
     res.status(201).json({ ok: true, phone: maskPhone(inv.phone) })

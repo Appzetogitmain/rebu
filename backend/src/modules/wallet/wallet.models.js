@@ -9,7 +9,7 @@ const coinTxnSchema = new Schema(
     user: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     type: {
       type: String,
-      enum: ['purchase', 'signup_bonus', 'call', 'chat', 'gift', 'ticket', 'vip', 'royal', 'store', 'family', 'exchange', 'refund', 'admin_adjust', 'task_reward'],
+      enum: ['purchase', 'signup_bonus', 'call', 'chat', 'gift', 'ticket', 'vip', 'royal', 'store', 'family', 'exchange', 'refund', 'admin_adjust', 'task_reward', 'referral_bonus'],
       required: true,
     },
     coins: { type: Number, required: true },

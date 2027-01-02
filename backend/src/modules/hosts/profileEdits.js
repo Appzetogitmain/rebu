@@ -1,5 +1,5 @@
 // Profile edit approval: an approved host's changes to her public name, photos
-// and bio wait for an admin (App settings → Hosts → "Approve profile edits").
+// and bio wait for an admin (Host app settings → Host applications → "Approve profile edits").
 // Until then users keep seeing the approved profile.
 import { getConfig } from '../config/config.service.js'
 import { HostProfileEdit } from './hosts.models.js'

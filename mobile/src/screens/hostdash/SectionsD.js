@@ -36,6 +36,7 @@ import {
   count,
   dateOnly,
   kit,
+  rupees,
   useDash,
 } from './kit';
 
@@ -157,7 +158,9 @@ export function DashAvailabilityScreen() {
               title="Available for live streaming"
               sub={
                 a.disabled?.live
-                  ? `Turned off by REBU${a.disabled.reason ? `: ${a.disabled.reason}` : ''}`
+                  ? `Turned off by REBU${
+                      a.disabled.reason ? `: ${a.disabled.reason}` : ''
+                    }`
                   : 'Shows you can go live; turn off to hide from live invites'
               }
               value={a.liveOn && !a.disabled?.live}
@@ -165,7 +168,8 @@ export function DashAvailabilityScreen() {
                 a.disabled?.live
                   ? Alert.alert(
                       'Turned off by REBU',
-                      a.disabled.reason || 'Contact support to turn live streaming back on.',
+                      a.disabled.reason ||
+                        'Contact support to turn live streaming back on.',
                     )
                   : flip('liveOn', v)
               }
@@ -379,22 +383,27 @@ function TimeBox({ label, value, onPress }) {
 }
 
 // ---- 18. Invite & refer -----------------------------------------------------------------------
+// Her code, who used it and what they have paid her, all from the server. The
+// terms come from the admin panel too, so what she is promised here is always
+// what she is actually paid.
 export function DashReferralScreen() {
-  const res = useDash('/host/dash/overview');
-  const o = res.data;
+  const res = useDash('/host/dash/referrals');
+  const d = res.data;
+  const code = d?.code || '';
   const share = (newHost = false) =>
     Share.share({
       message: newHost
-        ? `Become a host on REBU and earn from calls, chats and gifts. Use my referral code ${o?.hostId} when you apply: https://rebu.live`
-        : `Join me on REBU! Download the app and use my code ${o?.hostId}: https://rebu.live`,
+        ? `Become a host on REBU and earn from calls, chats and gifts. Use my referral code ${code} when you apply: https://rebu.live`
+        : `Join me on REBU! Download the app and use my code ${code}: https://rebu.live`,
     });
+  const terms = d?.terms || {};
   return (
     <Page title="Invite & Refer" res={res}>
-      {o ? (
+      {d ? (
         <>
           <View style={styles.refer}>
             <Txt style={styles.referLabel}>Your referral code</Txt>
-            <Txt style={styles.referCode}>{o.hostId}</Txt>
+            <Txt style={styles.referCode}>{code}</Txt>
             <Txt style={styles.referLabel}>Same as your Host ID</Txt>
           </View>
           <Card>
@@ -413,13 +422,44 @@ export function DashReferralScreen() {
             />
           </Card>
           <Card title="Referral rewards">
-            <Txt style={kit.note}>
-              Rewards for referrals are starting soon. Your referral earnings,
-              history and the status of each person you invited will appear
-              here.
-            </Txt>
-            <Line label="Referral earnings" value="₹0" />
-            <Line label="People referred" value="0" last />
+            {d.enabled ? (
+              <Txt style={kit.note}>
+                {terms.signupBonus > 0
+                  ? `You get ${rupees(
+                      terms.signupBonus,
+                    )} when someone you invited becomes a host`
+                  : 'You earn when someone you invited becomes a host'}
+                {terms.earningPct > 0
+                  ? `, then ${terms.earningPct}% of what she earns after that.`
+                  : '.'}
+                {terms.minHostEarnings > 0
+                  ? ` Rewards start once she has earned ${rupees(
+                      terms.minHostEarnings,
+                    )}.`
+                  : ''}
+              </Txt>
+            ) : (
+              <Txt style={kit.note}>
+                Referral rewards are paused right now. Your code still works, so
+                anyone who signs up with it stays yours.
+              </Txt>
+            )}
+            <Line label="Referral earnings" value={rupees(d.earnings)} />
+            <Line label="People referred" value={count(d.count)} last />
+          </Card>
+          <Card title="People you invited">
+            {d.people?.length ? (
+              d.people.map((p, i) => (
+                <Line
+                  key={p.id}
+                  label={p.name}
+                  value={p.isHost ? 'Host' : 'Joined'}
+                  last={i === d.people.length - 1}
+                />
+              ))
+            ) : (
+              <Empty text="Nobody has used your code yet." />
+            )}
           </Card>
         </>
       ) : null}

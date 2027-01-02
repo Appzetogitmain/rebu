@@ -18,6 +18,7 @@ const ALERTS = {
   'support:message': () => ({ page: 'support', title: 'New reply on a ticket', body: 'A user replied to support.', url: '/admin/support' }),
   'application:new': () => ({ page: 'applications', title: 'New host application', body: 'Someone applied to become a host.', url: '/admin/host-applications' }),
   'profileEdit:new': () => ({ page: 'applications', title: 'Host profile change', body: 'A host’s changes are waiting for approval.', url: '/admin/host-applications' }),
+  'kyc:new': () => ({ page: 'kyc', title: 'New KYC to check', body: 'A host sent her Aadhaar and bank details.', url: '/admin/host-kyc' }),
   'withdrawal:new': () => ({ page: 'withdrawals', title: 'New withdrawal request', body: 'A host asked for a payout.', url: '/admin/finance/withdrawals' }),
   'withdrawal:receipt': p => (p.status === 'not_received' ? { page: 'withdrawals', title: 'Payment not received', body: 'A host says a payout didn’t arrive.', url: '/admin/finance/withdrawals?tab=not_received' } : null),
   'dispute:new': () => ({ page: 'disputes', title: 'New earning dispute', body: 'A host reported an earning.', url: '/admin/finance/disputes' }),

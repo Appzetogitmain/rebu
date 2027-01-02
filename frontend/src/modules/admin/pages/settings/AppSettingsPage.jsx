@@ -1,162 +1,68 @@
+// App settings — the user app and the platform.
+//
+// Host rules live on their own page (Settings → Host app settings, page
+// permission `host_settings`). What stays here is everything that belongs to
+// the viewer's side of the app, plus the settings that are app-wide because
+// REBU ships one binary and one sign-in: maintenance, versions, login, OTP and
+// moderation. Each tab saves only its own fields, scoped on the server
+// (backend/src/modules/config/settingsScope.js).
 import { useState } from 'react'
-import { AlertTriangle, Plus, RotateCcw, Save, X } from 'lucide-react'
+import { RotateCcw } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { useStore } from '../../hooks/useStore'
 import { useToast } from '../../hooks/useToast'
-import { errorText } from '../../api/client'
-import { ago } from '../../utils/format'
+import { canAccess } from '../../routes/nav'
 import { Badge, Button, Card, Field, Input, Modal, PageHeader, Select, Setting, Switch, Tabs, Textarea } from '../../components/ui'
+import ScopedEditor from './app/ScopedEditor'
+import { SupportTab } from './app/SupportTab'
+import { ChipEditor, NumInput, Warn } from './app/shared'
+import { VERSION, cmpVersion, supportError } from './app/helpers'
 
-const pick = (obj, keys) => Object.fromEntries(keys.map(k => [k, obj[k]]))
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
-const VERSION = /^\d+\.\d+\.\d+$/
-const cmpVersion = (a, b) => {
-  const x = a.split('.').map(Number)
-  const y = b.split('.').map(Number)
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]
-  return 0
-}
-
-// Each tab owns these top-level keys of config.settings.
+// Each tab owns these paths of config.settings. A path not listed on either
+// settings page fails the server's startup check, so nothing goes missing.
 const TABS = [
-  { value: 'general', label: 'General', keys: ['maintenance', 'maintenanceMessage', 'minVersion', 'latestVersion', 'forceUpdate', 'support'] },
-  { value: 'login', label: 'Login & OTP', keys: ['login', 'otp'] },
-  { value: 'features', label: 'Features', keys: ['features'] },
-  { value: 'hosts', label: 'Hosts', keys: ['hostApply', 'limits'] },
-  { value: 'moderation', label: 'Moderation', keys: ['moderation'] },
+  {
+    value: 'platform',
+    label: 'Platform',
+    paths: ['maintenance', 'maintenanceMessage', 'minVersion', 'latestVersion', 'forceUpdate'],
+  },
+  { value: 'login', label: 'Login & OTP', paths: ['login', 'otp'] },
+  {
+    value: 'features',
+    label: 'User features',
+    paths: ['features.festivalGifts', 'features.randomCall', 'features.gifts', 'features.chat', 'features.moments', 'limits.freeMessagesPerDay'],
+  },
+  { value: 'moderation', label: 'Safety & moderation', paths: ['moderation', 'features.screenshotBlock'] },
+  {
+    value: 'support',
+    label: 'Help & support',
+    paths: ['support.email', 'support.whatsapp', 'support.hours', 'support.note', 'support.topics', 'support.faqs'],
+    audience: 'user',
+  },
 ]
 
 const LOGIN_METHODS = [
   ['phone', 'Phone number + OTP', 'The only sign-in the app has, so it stays on.'],
 ]
 
-const FEATURES = [
+// Everything a viewer sees. Host-side switches are on the Host app settings page.
+const USER_FEATURES = [
   ['festivalGifts', 'Festival gifts', 'The Festival tab in the gift panel (Diwali set). Switch it on for the festival season; while off, festival gifts are hidden and can’t be sent.'],
   ['randomCall', 'Random call', 'The “Random call” button that matches users with an available host.'],
-  ['goLive', 'Go live', 'The Go Live option on the camera button. Hosts can’t start new live streams.'],
-  ['premiumLive', 'Premium (ticketed) lives', 'Hosts can charge an entry ticket in coins for a live.'],
-  ['rooms', 'Party & audio rooms', 'Multi-seat party rooms and audio rooms in Explore.'],
-  ['moments', 'Moments', 'The Moments feed: posting, liking and commenting.'],
   ['gifts', 'Gifts', 'Sending gifts in calls, lives, rooms and chats.'],
   ['chat', 'Paid chat', 'Paid text messages to hosts. Chats become read-only when off.'],
-  ['screenshotBlock', 'Screenshot & recording block', 'Blocks screenshots and screen recording on the chat screens (Android).'],
-  ['hostApplications', 'Host applications', 'The “Become a host” entry. New people can’t apply while off.'],
-  ['agencies', 'Agencies', 'Joining an agency with a code, at host sign-up and later. Hosts already in an agency keep it, and its share.'],
+  ['moments', 'Moments', 'The Moments feed: posting, liking and commenting.'],
 ]
 
-/** Number field that keeps the draft numeric. */
-function NumInput({ value, onChange, min = 0, max, affix, step = 1 }) {
-  return (
-    <Input
-      type="number"
-      min={min}
-      max={max}
-      step={step}
-      affix={affix}
-      value={value}
-      onChange={e => onChange(e.target.value === '' ? '' : Number(e.target.value))}
-      style={{ width: 160 }}
-    />
-  )
-}
+/* ---------- Platform ---------- */
 
-/** Add/remove a list of short strings. */
-function ChipEditor({ values, onChange, placeholder, lower }) {
-  const [text, setText] = useState('')
-  const add = () => {
-    const v = (lower ? text.toLowerCase() : text).trim()
-    if (!v) return
-    if (!values.some(x => x.toLowerCase() === v.toLowerCase())) onChange([...values, v])
-    setText('')
-  }
-  return (
-    <div className="a-stack" style={{ gap: 10 }}>
-      <div className="a-row wrap" style={{ gap: 6 }}>
-        {values.length === 0 ? <span className="a-small a-faint">None yet</span> : null}
-        {values.map(v => (
-          <span
-            key={v}
-            className="a-badge neutral"
-            style={{ paddingRight: 4, gap: 4, display: 'inline-flex', alignItems: 'center' }}
-          >
-            {v}
-            <button
-              type="button"
-              onClick={() => onChange(values.filter(x => x !== v))}
-              aria-label={`Remove ${v}`}
-              style={{ display: 'grid', placeItems: 'center', border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', padding: 2 }}
-            >
-              <X size={12} />
-            </button>
-          </span>
-        ))}
-      </div>
-      <div className="a-row">
-        <Input
-          value={text}
-          placeholder={placeholder}
-          onChange={e => setText(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              add()
-            }
-          }}
-        />
-        <Button icon={Plus} onClick={add} disabled={!text.trim()}>
-          Add
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-function SaveBar({ dirty, error, busy, meta, onDiscard, onSave }) {
-  return (
-    <div
-      className="a-card a-row"
-      style={{ position: 'sticky', bottom: 16, padding: '12px 16px', marginTop: 16, zIndex: 2, boxShadow: dirty ? 'var(--shadow-lg)' : undefined }}
-    >
-      <span className={`a-small ${error ? 'a-danger' : 'a-muted'}`}>{error ||
-          (dirty
-            ? 'You have unsaved changes'
-            : `All changes saved${meta?.updatedAt ? ` · last updated ${ago(meta.updatedAt)}${meta.updatedBy ? ` by ${meta.updatedBy}` : ''}` : ''}`)}
-      </span>
-      <span className="a-spacer" />
-      <Button variant="ghost" icon={RotateCcw} disabled={!dirty} onClick={onDiscard}>
-        Discard
-      </Button>
-      <Button variant="primary" icon={Save} disabled={!dirty || !!error || busy} onClick={onSave}>
-        {busy ? 'Saving…' : 'Save changes'}
-      </Button>
-    </div>
-  )
-}
-
-function Warn({ tone = 'warning', children }) {
-  return (
-    <div
-      className="a-row"
-      style={{
-        alignItems: 'flex-start',
-        padding: '12px 14px',
-        borderRadius: 'var(--radius-sm)',
-        background: `var(--${tone}-soft)`,
-        color: `var(--${tone})`,
-        fontWeight: 600,
-      }}
-    >
-      <AlertTriangle size={17} style={{ flexShrink: 0, marginTop: 1 }} />
-      <span>{children}</span>
-    </div>
-  )
-}
-
-/* ---------- Tabs ---------- */
-
-function GeneralTab({ d, set }) {
+function PlatformTab({ d, set }) {
   const ver = (key, os, v) => set({ [key]: { ...d[key], [os]: v } })
   return (
     <div className="a-stack">
+      <Warn tone="warning">
+        These settings reach users and hosts alike — REBU is one app and one sign-in, so they can’t be set separately per side.
+      </Warn>
       {d.maintenance ? (
         <Warn tone="danger">Maintenance mode is ON. Once saved, users and hosts see the message below and can’t use the app.</Warn>
       ) : null}
@@ -187,34 +93,26 @@ function GeneralTab({ d, set }) {
           <Switch checked={d.forceUpdate} onChange={v => set({ forceUpdate: v })} />
         </Setting>
       </Card>
-      <Card title="Support contact" subtitle="Shown on Help & support in the app.">
-        <div className="a-grid c2">
-          <Field label="Support email">
-            <Input type="email" value={d.support.email} onChange={e => set({ support: { ...d.support, email: e.target.value } })} />
-          </Field>
-          <Field label="Support hours">
-            <Input value={d.support.hours} onChange={e => set({ support: { ...d.support, hours: e.target.value } })} />
-          </Field>
-        </div>
-      </Card>
     </div>
   )
 }
 
-const generalError = d => {
+const platformError = d => {
   for (const os of ['android', 'ios']) {
     if (!VERSION.test(d.minVersion[os]) || !VERSION.test(d.latestVersion[os])) return 'Versions must look like 1.2.0'
     if (cmpVersion(d.minVersion[os], d.latestVersion[os]) > 0) return `${os === 'ios' ? 'iOS' : 'Android'}: minimum version is higher than latest`
   }
   if (d.maintenance && !d.maintenanceMessage.trim()) return 'Add a maintenance message'
-  if (!/^\S+@\S+\.\S+$/.test(d.support.email)) return 'Enter a valid support email'
   return null
 }
+
+/* ---------- Login & OTP ---------- */
 
 function LoginTab({ d, set }) {
   const otp = patch => set({ otp: { ...d.otp, ...patch } })
   return (
     <div className="a-stack">
+      <Warn tone="warning">Sign-in is shared: hosts use the same login and the same OTP rules.</Warn>
       <Card title="Login methods" subtitle="Google, Apple, Facebook and email sign-in aren’t built in the app yet.">
         {LOGIN_METHODS.map(([key, title, desc]) => (
           <Setting key={key} title={title} description={desc}>
@@ -228,6 +126,9 @@ function LoginTab({ d, set }) {
       </Card>
       <Card title="OTP" subtitle="Used for phone sign-in and when changing a phone number.">
         <div className="a-grid c2">
+          <Field label="SMS provider" hint="The gateway name recorded on every code sent">
+            <Input value={d.otp.provider || ''} maxLength={40} onChange={e => otp({ provider: e.target.value })} />
+          </Field>
           <Field label="Code length">
             <Select
               value={String(d.otp.length)}
@@ -290,7 +191,6 @@ function LoginTab({ d, set }) {
   )
 }
 
-const waError = v => (v && !/^\+?\d[\d\s-]{8,16}$/.test(v.trim()) ? 'A phone number with country code, e.g. +91 98765 43210' : null)
 const fixedCodeError = o => (o.fixedCode && !/^\d{4,8}$/.test(o.fixedCode) ? '4–8 digits' : null)
 
 // Mirrors the server: '' or up to 10 comma-separated 10-digit Indian mobiles (6–9 first), and '' or 4–8 digits.
@@ -304,7 +204,9 @@ const testOtpError = o => {
 
 const loginError = d => {
   if (!d.login.phone) return 'Phone sign-in must stay on'
+  if (!String(d.otp.provider || '').trim()) return 'Name the SMS provider'
   if (testNumberError(d.otp) || testOtpError(d.otp)) return testNumberError(d.otp) || testOtpError(d.otp)
+  if (fixedCodeError(d.otp)) return fixedCodeError(d.otp)
   const { expirySecs, resendSecs } = d.otp
   if (!(expirySecs >= 60 && expirySecs <= 900)) return 'OTP expiry must be 60–900 seconds'
   if (!(resendSecs >= 15 && resendSecs <= 120)) return 'Resend wait must be 15–120 seconds'
@@ -312,103 +214,45 @@ const loginError = d => {
   return null
 }
 
-function FeaturesTab({ d, set }) {
-  const off = FEATURES.filter(([k]) => !d.features[k]).length
-  return (
-    <Card title="Feature switches" subtitle="Turning a feature off hides it in the app within a minute. No app update needed." actions={off ? <Badge tone="warning">{off} off</Badge> : <Badge tone="success">All on</Badge>}>
-      {FEATURES.map(([key, title, desc]) => (
-        <Setting key={key} title={title} description={desc}>
-          <Switch checked={d.features[key]} onChange={v => set({ features: { ...d.features, [key]: v } })} />
-        </Setting>
-      ))}
-    </Card>
-  )
-}
+/* ---------- User features ---------- */
 
-function HostsTab({ d, set }) {
-  const ha = patch => set({ hostApply: { ...d.hostApply, ...patch } })
+function UserFeaturesTab({ d, set }) {
+  const off = USER_FEATURES.filter(([k]) => !d.features[k]).length
   const lim = patch => set({ limits: { ...d.limits, ...patch } })
   return (
     <div className="a-stack">
-      <Card title="Host applications">
-        <Setting title="Minimum age" description="Applicants younger than this are rejected. Checked against the ID.">
-          <NumInput value={d.hostApply.minAge} min={18} max={30} affix="yrs" onChange={v => ha({ minAge: v })} />
-        </Setting>
-        <Setting title="Women only" description="Only women can apply to host. Existing hosts keep hosting.">
-          <Switch checked={d.hostApply.womenOnly !== false} onChange={v => ha({ womenOnly: v })} />
-        </Setting>
-        <Setting title="Live & rooms: women only" description="Only women can go live or create party and audio rooms. Men can still watch, join rooms and send gifts.">
-          <Switch checked={d.hostApply.liveWomenOnly !== false} onChange={v => ha({ liveWomenOnly: v })} />
-        </Setting>
-        <Setting title="Require selfie" description="Applicants take a live selfie that is matched against their photos.">
-          <Switch checked={d.hostApply.requireSelfie} onChange={v => ha({ requireSelfie: v })} />
-        </Setting>
-        <Setting title="Require government ID" description="Applicants upload one of the accepted IDs below.">
-          <Switch checked={d.hostApply.requireId} onChange={v => ha({ requireId: v })} />
-        </Setting>
-        <Setting title="Auto-approve" description="Approve applications without a moderator review.">
-          <Switch checked={d.hostApply.autoApprove} onChange={v => ha({ autoApprove: v })} />
-        </Setting>
-        {d.hostApply.autoApprove ? (
-          <Warn tone="danger">Auto-approve skips the manual check for underage, fake and stolen-photo profiles. Only use it during testing.</Warn>
-        ) : null}
-        <Setting
-          title="Approve profile edits"
-          description="When a host changes her name, photos or bio, users keep seeing the old profile until an admin approves it (Host applications → Profile edits). Off: changes go live at once."
-        >
-          <Switch checked={d.hostApply.editApproval !== false} onChange={v => ha({ editApproval: v })} />
-        </Setting>
-        <div className="a-divider" />
-        <Field label="Accepted ID types">
-          <ChipEditor values={d.hostApply.idTypes} onChange={idTypes => ha({ idTypes })} placeholder="e.g. Voter ID" />
-        </Field>
-        <Field
-          style={{ marginTop: 16 }}
-          label="Host recruitment WhatsApp"
-          hint="The official number from your Instagram ads. “Become a host” in the app shows a button to chat on WhatsApp. When she messages, send her a registration link from Host applications → Send registration link. Leave empty to hide the button."
-          error={waError(d.hostApply.whatsapp)}
-        >
-          <Input className="a-mono" value={d.hostApply.whatsapp || ''} onChange={e => ha({ whatsapp: e.target.value.replace(/[^\d+\s-]/g, '') })} placeholder="+91 98765 43210" maxLength={20} />
-        </Field>
+      <Card
+        title="User features"
+        subtitle="What a viewer can do in the app. Turning one off hides it within a minute — no app update needed. Going live, rooms and agencies are on Host app settings."
+        actions={off ? <Badge tone="warning">{off} off</Badge> : <Badge tone="success">All on</Badge>}
+      >
+        {USER_FEATURES.map(([key, title, desc]) => (
+          <Setting key={key} title={title} description={desc}>
+            <Switch checked={d.features[key]} onChange={v => set({ features: { ...d.features, [key]: v } })} />
+          </Setting>
+        ))}
       </Card>
-      <Card title="Limits">
-        <Setting title="Guests in a live" description="How many viewers a host can bring on screen at once.">
-          <NumInput value={d.limits.maxGuestsInLive} min={0} max={8} onChange={v => lim({ maxGuestsInLive: v })} />
-        </Setting>
-        <Setting title="Seats in a party room" description="Including the host’s seat.">
-          <NumInput value={d.limits.maxRoomSeats} min={2} max={16} onChange={v => lim({ maxRoomSeats: v })} />
-        </Setting>
-        <Setting title="Ring timeout" description="A call is marked missed if the host doesn’t answer in time.">
-          <NumInput value={d.limits.ringTimeoutSecs} min={10} max={90} affix="sec" onChange={v => lim({ ringTimeoutSecs: v })} />
-        </Setting>
-        <Setting
-          title="Callers at once"
-          description="How many users a host can be on a call with at the same time. Each caller is billed separately at the host’s price."
-        >
-          <NumInput value={d.limits.maxCallsAtOnce ?? 1} min={1} max={4} affix="calls" onChange={v => lim({ maxCallsAtOnce: v })} />
+      <Card title="Chat allowance">
+        <Setting title="Free messages a day" description="Messages a user may send to hosts each day before coins are charged. 0 charges every message.">
+          <NumInput value={d.limits.freeMessagesPerDay ?? 0} min={0} max={100} affix="msgs" onChange={v => lim({ freeMessagesPerDay: v })} />
         </Setting>
       </Card>
     </div>
   )
 }
 
-const hostsError = d => {
-  const { minAge, requireId, idTypes } = d.hostApply
-  if (!(minAge >= 18)) return 'Minimum age can’t be below 18'
-  if (requireId && idTypes.length === 0) return 'Add at least one accepted ID type'
-  if (waError(d.hostApply.whatsapp || '')) return 'Check the host recruitment WhatsApp number'
-  const { maxGuestsInLive, maxRoomSeats, ringTimeoutSecs, maxCallsAtOnce } = d.limits
-  if (!(maxGuestsInLive >= 0 && maxGuestsInLive <= 8)) return 'Live guests must be 0–8'
-  if (!(maxRoomSeats >= 2 && maxRoomSeats <= 16)) return 'Room seats must be 2–16'
-  if (!(ringTimeoutSecs >= 10 && ringTimeoutSecs <= 90)) return 'Ring timeout must be 10–90 seconds'
-  if (!(Number.isInteger(maxCallsAtOnce) && maxCallsAtOnce >= 1 && maxCallsAtOnce <= 4)) return 'Callers at once must be 1–4'
-  return null
+const userFeaturesError = d => {
+  const n = d.limits?.freeMessagesPerDay
+  return n === '' || n < 0 ? 'Enter a number of free messages (0 to charge for every message)' : null
 }
+
+/* ---------- Safety & moderation ---------- */
 
 function ModerationTab({ d, set }) {
   const m = patch => set({ moderation: { ...d.moderation, ...patch } })
   return (
     <div className="a-stack">
+      <Warn tone="warning">Moderation applies to users and hosts alike.</Warn>
       <Card title="Auto-flag keywords" subtitle="Chats, bios, moments and live titles containing these words are flagged for review.">
         <ChipEditor values={d.moderation.autoFlagKeywords} lower onChange={autoFlagKeywords => m({ autoFlagKeywords })} placeholder="Add a word or phrase" />
       </Card>
@@ -418,6 +262,12 @@ function ModerationTab({ d, set }) {
         </Setting>
         <Setting title="Auto-suspend after reports" description="Suspends an account pending review once it gets this many open reports. 0 turns it off.">
           <NumInput value={d.moderation.maxReportsBeforeAutoSuspend} min={0} max={100} onChange={v => m({ maxReportsBeforeAutoSuspend: v })} />
+        </Setting>
+        <Setting title="Keep live recordings for review" description="Lives are recorded so moderators can check a report after the stream has ended.">
+          <Switch checked={d.moderation.liveRecordingForReview} onChange={v => m({ liveRecordingForReview: v })} />
+        </Setting>
+        <Setting title="Screenshot & recording block" description="Blocks screenshots and screen recording on the chat screens (Android), for whoever is on them.">
+          <Switch checked={d.features.screenshotBlock} onChange={v => set({ features: { ...d.features, screenshotBlock: v } })} />
         </Setting>
       </Card>
     </div>
@@ -429,34 +279,7 @@ const moderationError = d => {
   return n === '' || n < 0 ? 'Enter a report count (0 to turn off)' : null
 }
 
-const PANELS = {
-  general: [GeneralTab, generalError],
-  login: [LoginTab, loginError],
-  features: [FeaturesTab, () => null],
-  hosts: [HostsTab, hostsError],
-  moderation: [ModerationTab, moderationError],
-}
-
-function Editor({ tab, settings, meta, onSave }) {
-  const keys = TABS.find(t => t.value === tab).keys
-  const saved = pick(settings, keys)
-  const [draft, setDraft] = useState(saved)
-  const [Panel, validate] = PANELS[tab]
-  const dirty = !same(draft, saved)
-  const error = dirty ? validate(draft) : null
-  const [busy, setBusy] = useState(false)
-  const save = async () => {
-    setBusy(true)
-    await onSave(draft)
-    setBusy(false)
-  }
-  return (
-    <>
-      <Panel d={draft} set={patch => setDraft(x => ({ ...x, ...patch }))} />
-      <SaveBar dirty={dirty} error={error} busy={busy} meta={meta} onDiscard={() => setDraft(saved)} onSave={save} />
-    </>
-  )
-}
+/* ---------- Danger zone ---------- */
 
 function ResetModal({ open, onClose, onReset }) {
   const [text, setText] = useState('')
@@ -486,32 +309,42 @@ function ResetModal({ open, onClose, onReset }) {
   )
 }
 
+const PANELS = {
+  platform: [PlatformTab, platformError],
+  login: [LoginTab, loginError],
+  features: [UserFeaturesTab, userFeaturesError],
+  moderation: [ModerationTab, moderationError],
+  support: [SupportTab, supportError],
+}
+
 export default function AppSettingsPage() {
-  const { db, me, setConfig, configMeta, reset } = useStore()
+  const { db, me, configMeta, reset } = useStore()
   const toast = useToast()
-  const [tab, setTab] = useState('general')
+  const [tab, setTab] = useState('platform')
   const [resetting, setResetting] = useState(false)
   const settings = db.config.settings
   const superAdmin = me?.role === 'super_admin'
 
   const tabs = [...TABS, ...(superAdmin ? [{ value: 'danger', label: 'Danger zone' }] : [])]
-
-  const save = async draft => {
-    const name = TABS.find(t => t.value === tab).label
-    try {
-      await setConfig('settings', s => ({ ...s, ...draft }))
-      toast(`${name} settings saved`)
-    } catch (e) {
-      toast(errorText(e), 'error')
-    }
-  }
+  const current = TABS.find(t => t.value === tab)
+  const [Panel, validate] = PANELS[tab] || []
 
   return (
     <>
-      <PageHeader title="App settings" subtitle="Controls for the REBU app. Saved changes reach every user’s app within a minute." />
+      <PageHeader
+        title="App settings"
+        subtitle="The user app, and the controls that cover the whole of REBU. Saved changes reach every app within a minute."
+        actions={
+          canAccess(me, 'host_settings') ? (
+            <Link className="a-btn ghost" to="/admin/settings/host">
+              Host app settings
+            </Link>
+          ) : null
+        }
+      />
       {settings.maintenance ? (
         <div style={{ marginBottom: 16 }}>
-          <Warn tone="danger">The app is in maintenance mode. Users can’t use REBU until you turn it off in General.</Warn>
+          <Warn tone="danger">The app is in maintenance mode. Users can’t use REBU until you turn it off under Platform.</Warn>
         </div>
       ) : null}
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
@@ -524,8 +357,17 @@ export default function AppSettingsPage() {
             </Button>
           </Setting>
         </Card>
-      ) : tab !== 'danger' ? (
-        <Editor key={tab} tab={tab} settings={settings} meta={configMeta.settings} onSave={save} />
+      ) : current ? (
+        <ScopedEditor
+          key={tab}
+          paths={current.paths}
+          audience={current.audience}
+          settings={settings}
+          meta={configMeta.settings}
+          Panel={Panel}
+          validate={validate}
+          extra={{ audience: 'user', contact: true }}
+        />
       ) : null}
 
       {resetting ? (
@@ -535,7 +377,7 @@ export default function AppSettingsPage() {
           onReset={() => {
             reset()
             setResetting(false)
-            setTab('general')
+            setTab('platform')
             toast('Mock data reset')
           }}
         />

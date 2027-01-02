@@ -7,6 +7,7 @@ export const PAGES = {
   host_targets: 'Host targets',
   host_performance: 'Host performance & ranking',
   applications: 'Host applications',
+  kyc: 'Host KYC',
   agencies: 'Agencies',
   calls: 'Calls',
   lives: 'Lives & rooms',
@@ -27,7 +28,8 @@ export const PAGES = {
   banners: 'Banners & events',
   notifications: 'Push notifications',
   pages: 'Pages & policies',
-  settings: 'App settings',
+  settings: 'App settings (user & platform)',
+  host_settings: 'Host app settings',
   data_checks: 'Data checks & approvals',
   admins: 'Sub-admins & roles',
   audit: 'Audit log',
@@ -47,13 +49,13 @@ export const STARTER_ROLES = [
     key: 'moderator',
     name: 'Moderator',
     description: 'Looks after people and content: users, hosts, applications, activity, reports and support.',
-    pages: ['dashboard', 'users', 'hosts', 'host_targets', 'host_performance', 'applications', 'agencies', 'calls', 'lives', 'moments', 'reports', 'support', 'banners', 'notifications', 'pages'],
+    pages: ['dashboard', 'users', 'hosts', 'host_targets', 'host_performance', 'applications', 'kyc', 'agencies', 'calls', 'lives', 'moments', 'reports', 'support', 'banners', 'notifications', 'pages', 'host_settings'],
   },
   {
     key: 'finance',
     name: 'Finance',
     description: 'Handles money: revenue, payments, withdrawals, disputes and prices.',
-    pages: ['dashboard', 'users', 'hosts', 'host_targets', 'host_performance', 'agencies', 'revenue', 'transactions', 'withdrawals', 'disputes', 'economy', 'coin_packs', 'gifts', 'host_levels', 'frames', 'vip', 'store'],
+    pages: ['dashboard', 'users', 'hosts', 'host_targets', 'host_performance', 'agencies', 'kyc', 'revenue', 'transactions', 'withdrawals', 'disputes', 'economy', 'coin_packs', 'gifts', 'host_levels', 'frames', 'vip', 'store'],
   },
   {
     key: 'support',
@@ -79,5 +81,9 @@ export const CONFIG_PAGE = {
   storeItems: 'store',
   tasks: 'store',
   families: 'store',
+  referral: 'economy',
+  // A full `settings` save still needs the user & platform page. The two
+  // settings pages write through PUT /config/settings/:scope instead, which
+  // checks SCOPE_PAGE in modules/config/settingsScope.js.
   settings: 'settings',
 }

@@ -36,6 +36,7 @@ import {
   DashAgencyScreen,
   DashRankingScreen,
 } from '../screens/hostdash/SectionsB';
+import KycScreen from '../screens/hostdash/KycScreen';
 import {
   DashNotificationsScreen,
   DashHelpScreen,
@@ -55,6 +56,8 @@ import WelcomeScreen from '../screens/auth/WelcomeScreen';
 import PhoneLoginScreen from '../screens/auth/PhoneLoginScreen';
 import ReconnectScreen from '../screens/auth/ReconnectScreen';
 import OtpScreen from '../screens/auth/OtpScreen';
+import RoleChoiceScreen from '../screens/auth/RoleChoiceScreen';
+import HostPendingScreen from '../screens/auth/HostPendingScreen';
 import ProfileSetupScreen from '../screens/setup/ProfileSetupScreen';
 
 import { ForYouScreen, HostListScreen } from '../screens/feed/FeedScreens';
@@ -302,9 +305,28 @@ export default function RootNavigator() {
               component={OtpScreen}
               options={withHeader}
             />
+            {/* A number REBU has never seen chooses a side. Joining as a user
+                creates the account here and now; applying as a host creates
+                nothing until an admin approves it, so HostPending is where that
+                number lands on every sign-in until then. */}
+            <Stack.Screen
+              name="RoleChoice"
+              component={RoleChoiceScreen}
+              options={withHeader}
+            />
             <Stack.Screen
               name="ProfileSetup"
               component={ProfileSetupScreen}
+              options={withHeader}
+            />
+            <Stack.Screen
+              name="HostSignup"
+              component={HostApplyScreen}
+              options={withHeader}
+            />
+            <Stack.Screen
+              name="HostPending"
+              component={HostPendingScreen}
               options={withHeader}
             />
           </>
@@ -530,6 +552,7 @@ export default function RootNavigator() {
             <Stack.Screen name="DashWallet" component={DashWalletScreen} options={withHeader} />
             <Stack.Screen name="DashTransactions" component={DashTransactionsScreen} options={withHeader} />
             <Stack.Screen name="DashWithdrawals" component={DashWithdrawalsScreen} options={withHeader} />
+            <Stack.Screen name="HostKyc" component={KycScreen} options={withHeader} />
             <Stack.Screen name="DashAgency" component={DashAgencyScreen} options={withHeader} />
             <Stack.Screen name="DashRanking" component={DashRankingScreen} options={withHeader} />
             <Stack.Screen name="DashNotifications" component={DashNotificationsScreen} options={withHeader} />

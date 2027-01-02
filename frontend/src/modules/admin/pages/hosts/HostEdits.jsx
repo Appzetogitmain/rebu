@@ -54,7 +54,7 @@ function Side({ title, v, other }) {
   )
 }
 
-/** Hosts' changes to their public name, photos and bio, waiting for approval (App settings → Hosts → Approve profile edits). */
+/** Hosts' changes to their public name, photos and bio, waiting for approval (Host app settings → Host applications → Approve profile edits). */
 export default function HostEdits() {
   const { refreshCounts } = useStore()
   const toast = useToast()

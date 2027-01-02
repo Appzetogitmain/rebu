@@ -146,6 +146,7 @@ export function AppProvider({ children }) {
   const [withdrawals, setWithdrawals] = useState([]);
   const [withdrawLimits, setWithdrawLimits] = useState(null); // what's left today
   const [payoutMethods, setPayoutMethods] = useState([]);
+  const [kyc, setKyc] = useState({ status: 'none' }); // Aadhaar + bank, verified by an admin
   const [hostAgency, setHostAgency] = useState(null);
   const [hostInfo, setHostInfo] = useState(null); // GET /host/me
   const [serverBalance, setServerBalance] = useState(null);
@@ -313,6 +314,22 @@ export function AppProvider({ children }) {
     setWithdrawals(wd.items);
     setWithdrawLimits(wd.limits || null);
     setPayoutMethods(pm.items);
+    if (pm.kyc) setKyc(k => ({ ...k, ...pm.kyc }));
+  }, []);
+
+  // The full KYC record (what she sent, and why it was sent back).
+  const refreshKyc = useCallback(
+    () =>
+      get('/host/kyc')
+        .then(r => setKyc(r.kyc))
+        .catch(() => {}),
+    [],
+  );
+
+  const submitKyc = useCallback(async details => {
+    const r = await post('/host/kyc', details);
+    setKyc(r.kyc);
+    return r.kyc;
   }, []);
 
   /** Items, VIP, royal club, diamonds. Purchases return the same shape. */
@@ -404,6 +421,7 @@ export function AppProvider({ children }) {
     setWithdrawals([]);
     setWithdrawLimits(null);
     setPayoutMethods([]);
+    setKyc({ status: 'none' });
     setHostInfo(null);
     setServerBalance(null);
   }, [setCoinsFromServer]);
@@ -746,17 +764,6 @@ export function AppProvider({ children }) {
     [refreshHostMoney],
   );
 
-  const addPayoutMethod = useCallback(async m => {
-    const r = await post('/host/payout-methods', m);
-    setPayoutMethods(list => [...list, r.method]);
-    return r.method;
-  }, []);
-
-  const removePayoutMethod = useCallback(async id => {
-    await del(`/host/payout-methods/${id}`);
-    setPayoutMethods(list => list.filter(x => x.id !== id));
-  }, []);
-
   const saveHostRates = useCallback(async rates => {
     const r = await patch('/host/me', { rates });
     setHostRates(r.host.rates);
@@ -874,6 +881,9 @@ export function AppProvider({ children }) {
       withdrawals,
       withdrawLimits,
       payoutMethods,
+      kyc,
+      refreshKyc,
+      submitKyc,
       hostAgency,
       hostInfo,
       balance,
@@ -908,12 +918,9 @@ export function AppProvider({ children }) {
       setIncomingCall,
       setHostRates: saveHostRates,
       setHostAgency: joinAgency,
-      setPayoutMethods,
       addEarning,
       requestWithdrawal,
       confirmWithdrawal,
-      addPayoutMethod,
-      removePayoutMethod,
       reportEarning,
       buyItem,
       equipItem,
@@ -953,6 +960,9 @@ export function AppProvider({ children }) {
       withdrawals,
       withdrawLimits,
       payoutMethods,
+      kyc,
+      refreshKyc,
+      submitKyc,
       hostAgency,
       hostInfo,
       balance,
@@ -982,8 +992,6 @@ export function AppProvider({ children }) {
       addEarning,
       requestWithdrawal,
       confirmWithdrawal,
-      addPayoutMethod,
-      removePayoutMethod,
       reportEarning,
       buyItem,
       equipItem,

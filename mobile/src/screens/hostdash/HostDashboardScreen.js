@@ -14,29 +14,23 @@ import {
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import {
-  Award,
   BarChart3,
   BookOpen,
   Building2,
   CalendarClock,
-  Gift,
   HandCoins,
   Headphones,
-  IdCard,
   LogOut,
-  Bell,
   MessageCircle,
   Phone,
   Radio,
   ReceiptText,
-  Settings,
   Share2,
   ShieldCheck,
   Star,
   UserPlus,
   UserRound,
   Video,
-  Wallet,
 } from 'lucide-react-native';
 import { colors, fonts, radius, spacing } from '../../theme';
 import { useApp } from '../../context/AppContext';
@@ -51,15 +45,10 @@ export const SECTIONS = [
   { n: 2, key: 'DashAudio', title: 'Audio Calls', icon: Phone },
   { n: 3, key: 'DashVideo', title: 'Video Calls', icon: Video },
   { n: 4, key: 'DashLive', title: 'Live Streaming', icon: Radio },
-  { n: 5, key: 'DashGifts', title: 'Gifts', icon: Gift },
-  { n: 6, key: 'DashWallet', title: 'My Wallet', icon: Wallet },
   { n: 7, key: 'DashTransactions', title: 'Transactions', icon: ReceiptText },
   { n: 8, key: 'DashWithdrawals', title: 'Withdrawals', icon: HandCoins },
   { n: 9, key: 'DashAgency', title: 'Agency', icon: Building2 },
-  { n: 10, key: 'DashRanking', title: 'Ranking & Rewards', icon: Award },
-  { n: 11, key: 'DashNotifications', title: 'Notifications', icon: Bell },
   { n: 12, key: 'DashHelp', title: 'Help & Support', icon: Headphones },
-  { n: 13, key: 'DashSettings', title: 'Settings & Security', icon: Settings },
   { n: 14, key: 'DashStatus', title: 'Account Status', icon: ShieldCheck },
   {
     n: 15,
@@ -76,7 +65,6 @@ export const SECTIONS = [
   },
   { n: 18, key: 'DashReferral', title: 'Invite & Refer', icon: UserPlus },
   { n: 19, key: 'DashRules', title: 'Rules & Guidelines', icon: BookOpen },
-  { n: 20, key: 'DashHostId', title: 'Host ID & Account', icon: IdCard },
 ];
 
 export default function HostDashboardScreen({ inTab }) {

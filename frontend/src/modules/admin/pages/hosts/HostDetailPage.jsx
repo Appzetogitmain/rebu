@@ -745,6 +745,21 @@ function HostDetail({ d, reload }) {
                 <dd>{h.idType ? `${h.idType} ····${h.idLast4 || ''}` : '—'}</dd>
                 <dt>Payout</dt>
                 <dd>{d.payoutMethods.map(m => m.label).join(', ') || '—'}</dd>
+                <dt>KYC</dt>
+                <dd>
+                  <Link to={`/admin/host-kyc/${h.id}`} className="a-row" style={{ gap: 8 }}>
+                    {d.kyc?.status === 'verified' ? (
+                      <Badge tone="success">Verified</Badge>
+                    ) : d.kyc?.status === 'pending' ? (
+                      <Badge tone="warning">Waiting to be checked</Badge>
+                    ) : d.kyc?.status === 'rejected' ? (
+                      <Badge tone="danger">Sent back</Badge>
+                    ) : (
+                      <Badge tone="neutral">Not sent</Badge>
+                    )}
+                    {d.kyc?.bank?.last4 ? <span className="a-mono a-small">••{d.kyc.bank.last4}</span> : null}
+                  </Link>
+                </dd>
                 <dt>Verified</dt>
                 <dd>{h.verified ? <Badge tone="success">Verified</Badge> : <Badge tone="warning">Not verified</Badge>}</dd>
               </dl>

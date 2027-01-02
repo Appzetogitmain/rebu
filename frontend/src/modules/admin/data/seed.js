@@ -95,6 +95,7 @@ export function makeSeed(now = Date.now()) {
     messageCost: 10,
     newUserCoins: 50,
   }
+  const referral = { enabled: true, hostSignupBonus: 100, earningPct: 2, minHostEarnings: 500, maxPerReferral: 0, earningDays: 0 }
   const coinPacks = [
     { id: 'p1', coins: 100, bonus: 0, price: 99, tag: '', active: true, firstRecharge: false },
     { id: 'p2', coins: 500, bonus: 50, price: 449, tag: 'Popular', active: true, firstRecharge: false },
@@ -152,6 +153,7 @@ export function makeSeed(now = Date.now()) {
     login: { phone: true, google: true, apple: true, facebook: false, email: true },
     otp: { provider: 'MSG91', length: 6, expirySecs: 300, resendSecs: 30, testNumber: '9999999999', testOtp: '123456' },
     features: {
+      festivalGifts: true,
       randomCall: true,
       goLive: true,
       premiumLive: true,
@@ -163,15 +165,29 @@ export function makeSeed(now = Date.now()) {
       hostApplications: true,
       agencies: true,
     },
-    hostApply: { minAge: 18, autoApprove: false, requireSelfie: true, requireId: true, idTypes: ['Aadhaar', 'PAN', 'Passport', 'Driving licence'] },
+    hostApply: { minAge: 18, womenOnly: false, womenOnlyMigrated: true, liveWomenOnly: true, autoApprove: false, requireSelfie: true, requireId: true, idTypes: ['Aadhaar', 'PAN', 'Passport', 'Driving licence'], whatsapp: '', editApproval: true },
     moderation: {
       autoFlagKeywords: ['whatsapp', 'paytm me', 'nude', 'number do', 'telegram'],
       blockContactSharing: true,
       maxReportsBeforeAutoSuspend: 10,
       liveRecordingForReview: true,
     },
-    limits: { maxGuestsInLive: 2, maxRoomSeats: 8, ringTimeoutSecs: 30, freeMessagesPerDay: 0 },
-    support: { email: 'support@rebu.app', whatsapp: '', hours: '10 AM – 10 PM IST' },
+    limits: { maxGuestsInLive: 2, maxRoomSeats: 8, ringTimeoutSecs: 30, freeMessagesPerDay: 0, maxCallsAtOnce: 2 },
+    support: {
+      email: 'support@rebu.app',
+      whatsapp: '',
+      hours: '10 AM – 10 PM IST',
+      note: 'We reply as soon as we can.',
+      topics: [
+        { id: 'payment', title: 'Payment issue', sub: 'Coins, earnings or a payment looks wrong', icon: 'card', active: true, audience: 'both' },
+        { id: 'withdrawal', title: 'Withdrawal issue', sub: 'A withdrawal is late, rejected or wrong', icon: 'card', active: true, audience: 'host' },
+        { id: 'technical', title: 'Technical issue', sub: 'Calls, live, the app or your phone', icon: 'wrench', active: true, audience: 'both' },
+        { id: 'account', title: 'Account issue', sub: 'Login, verification, suspension', icon: 'shield', active: true, audience: 'both' },
+        { id: 'report', title: 'Report a problem', sub: 'A user, a call or something unsafe', icon: 'alert', active: true, audience: 'both' },
+        { id: 'other', title: 'Other', sub: 'Anything else', icon: 'help', active: true, audience: 'both' },
+      ],
+      faqs: [],
+    },
   }
 
   // ── Agencies ─────────────────────────────────────────────────────────────
@@ -659,6 +675,7 @@ export function makeSeed(now = Date.now()) {
       rateTiers,
       vipTiers,
       royalClub,
+      referral,
       settings,
     },
   }

@@ -11,7 +11,6 @@ import {
 import { Camera, PhoneIncoming, Video as VideoIcon } from 'lucide-react-native';
 import { colors, fonts, radius } from '../../theme';
 import { useApp } from '../../context/AppContext';
-import { canGoLive } from '../../utils/hosting';
 import { patch, uploadImage } from '../../api/client';
 import Txt from '../../components/Txt';
 import Button from '../../components/Button';
@@ -228,20 +227,13 @@ export const DashAudioScreen = props => <CallsPage {...props} type="voice" />;
 export const DashVideoScreen = props => <CallsPage {...props} type="video" />;
 
 // ---- 4. Live streaming ----------------------------------------------------------------
-export function DashLiveScreen({ navigation }) {
-  const { user, config } = useApp();
+export function DashLiveScreen() {
   const [range, setRange] = useState('week');
   const res = useDash(`/host/dash/lives?range=${range}&limit=1`);
   const list = usePaged(`/host/dash/lives?range=${range}`);
   const s = res.data?.stats;
   return (
     <Page title="Live Streaming" res={res}>
-      {canGoLive(user, config) ? (
-        <Button
-          title="Start live streaming"
-          onPress={() => navigation.navigate('GoLive')}
-        />
-      ) : null}
       <Tabs value={range} onChange={setRange} />
       {s ? (
         <Stats
@@ -255,8 +247,10 @@ export function DashLiveScreen({ navigation }) {
             { label: 'Live sessions', value: count(s.sessions) },
             {
               label: 'Time live',
-              value: `${s.hours} h`,
-              sub: `${count(s.minutes)} min`,
+              value: s.hours
+                ? `${count(s.hours)}h ${s.restMinutes ?? 0}m`
+                : `${count(s.minutes)}m`,
+              sub: `${plural(s.minutes, 'minute')} in total`,
             },
             {
               label: 'Audience',

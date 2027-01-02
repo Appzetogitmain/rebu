@@ -12,6 +12,7 @@ import { publicConfig } from './modules/config/config.service.js'
 import { agoraConfigured } from './modules/agora/agora.service.js'
 import { razorpayEnabled } from './modules/wallet/razorpay.service.js'
 import { authRoutes } from './modules/auth/auth.routes.js'
+import { signupRoutes } from './modules/auth/signup.routes.js'
 import { meRoutes } from './modules/users/users.routes.js'
 import { walletRoutes } from './modules/wallet/wallet.routes.js'
 import { hostsRoutes } from './modules/hosts/hosts.routes.js'
@@ -67,6 +68,8 @@ export function createApp() {
   api.use('/auth', authRoutes)
   api.use('/content', publicContentRoutes) // live banners, policy pages
   api.use('/join', joinRoutes) // host registration links sent on WhatsApp (web form)
+  // Verified number, no account yet: choose User or Host (signup token, not a user token)
+  api.use('/signup', signupRoutes)
   // Signed-in users (and hosts — a host is a user with an approved host block)
   const user = requireUser(User)
   api.use('/me', user, meRoutes)

@@ -11,6 +11,7 @@ import LinearGradient from 'react-native-linear-gradient';
 import { Calendar, ImagePlus, Plus, User, X } from 'lucide-react-native';
 import { colors, radius, spacing } from '../../theme';
 import { useApp } from '../../context/AppContext';
+import { GENDER_OPTIONS } from '../../utils/hosting';
 import Screen from '../../components/Screen';
 import Header from '../../components/Header';
 import Txt from '../../components/Txt';
@@ -18,7 +19,7 @@ import Input from '../../components/Input';
 import Button from '../../components/Button';
 import Chip from '../../components/Chip';
 import PhotoSourceSheet from '../../components/PhotoSourceSheet';
-import { patch, setToken, uploadImage } from '../../api/client';
+import { patch, setToken, signupApi, uploadImage } from '../../api/client';
 
 // While typing, 15061999 becomes 15-06-1999 (the number pad has no separators).
 const formatDob = v => {
@@ -33,8 +34,12 @@ const toIsoDate = v => {
 };
 
 // Short sign-up: users only need a name, birthday, gender and a photo.
+//
+// Two ways in. With a `signupToken` the account does not exist yet — the number
+// just passed OTP and chose "User" — so this creates it (POST /signup/user).
+// With a `token` it is an account that never finished its profile, which is
+// patched and then signed in as before.
 const STEPS = ['basics', 'photos'];
-const GENDERS = ['Woman', 'Man', 'Non-binary'];
 
 // Photo grid: large main slot spanning 2×2, then five small slots around it.
 const GAP = 10;
@@ -59,14 +64,14 @@ export default function ProfileSetupScreen({ navigation, route }) {
   const [form, setForm] = useState({
     name: '',
     dob: '',
-    gender: 'Man',
+    gender: null,
     photos: [],
   });
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const key = STEPS[step];
 
   const canNext = {
-    basics: form.name.trim().length > 1 && form.dob.length >= 8,
+    basics: form.name.trim().length > 1 && form.dob.length >= 8 && !!form.gender,
     photos: form.photos.length >= 1,
   }[key];
 
@@ -76,16 +81,28 @@ export default function ProfileSetupScreen({ navigation, route }) {
   };
 
   const save = async () => {
-    const { token } = route.params || {};
+    const { token, signupToken } = route.params || {};
     setSaving(true);
     setError('');
     try {
+      const profile = {
+        name: form.name.trim(),
+        gender: form.gender,
+        dob: toIsoDate(form.dob),
+      };
+      if (signupToken) {
+        // No account yet: its photos are uploaded on the signup token, and the
+        // account and its session both come back from this one call.
+        const api = signupApi(signupToken);
+        const photos = await Promise.all(form.photos.map(api.upload));
+        const r = await api.joinAsUser({ ...profile, photos });
+        await startSession(r.token, r.user);
+        return;
+      }
       // Profile calls need the new token before the session starts.
       await setToken(token);
       const { user: u } = await patch('/me', {
-        name: form.name.trim(),
-        gender: { Man: 'Male', Woman: 'Female' }[form.gender] || 'Other',
-        dob: toIsoDate(form.dob),
+        ...profile,
         // Upload first: the server (and everyone else) can't read a file on this phone.
         photos: await Promise.all(form.photos.map(uploadImage)),
       });
@@ -162,12 +179,12 @@ export default function ProfileSetupScreen({ navigation, route }) {
               I am a
             </Txt>
             <View style={styles.row}>
-              {GENDERS.map(g => (
+              {GENDER_OPTIONS.map(g => (
                 <Chip
-                  key={g}
-                  label={g}
-                  selected={form.gender === g}
-                  onPress={() => set('gender', g)}
+                  key={g.value}
+                  label={g.label}
+                  selected={form.gender === g.value}
+                  onPress={() => set('gender', g.value)}
                 />
               ))}
             </View>

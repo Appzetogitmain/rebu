@@ -7,7 +7,7 @@ const { Schema } = mongoose
 const earningSchema = new Schema(
   {
     host: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    source: { type: String, enum: ['video', 'voice', 'chat', 'gift', 'ticket', 'bonus'], required: true },
+    source: { type: String, enum: ['video', 'voice', 'chat', 'gift', 'ticket', 'bonus', 'referral'], required: true },
     from: { type: Schema.Types.ObjectId, ref: 'User' }, // paying user (null for bonuses)
     fromName: String,
     coins: { type: Number, required: true },
@@ -17,6 +17,11 @@ const earningSchema = new Schema(
     agency: { type: Number, default: 0 }, // agency cut taken from the host's share
     agencyBonus: { type: Number, default: 0 }, // paid to the agency by REBU out of `commission` (host unaffected)
     agencyId: { type: Schema.Types.ObjectId, ref: 'Agency', default: null },
+    // Referral: `referral` is the cut taken from this host's share and paid to
+    // whoever referred her; `referredBy` is that person. On a source:'referral'
+    // row the meaning flips — it IS the payment, and `from` is the host who earned it.
+    referral: { type: Number, default: 0 },
+    referredBy: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     net: { type: Number, required: true },
     minutes: Number,
     detail: String,

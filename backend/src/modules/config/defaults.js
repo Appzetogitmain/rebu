@@ -229,6 +229,31 @@ export const DEFAULT_CONFIG = {
   },
   families: { createCost: 1000, joinReward: 50, maxMembers: 300, levelCoins: [0, 10000, 50000, 200000, 1000000, 5000000] },
   diamondsPerCoin: 2, // non-host users receive gifts in rooms as diamonds and swap them for coins
+  // Invite & refer. Anyone can share their code; whoever signs up with it is
+  // their referral for good. The referrer is paid twice: once when the person
+  // they invited is approved as a host, then a share of everything that host
+  // earns afterwards.
+  //
+  // `earningPct` is taken from the host's own share, the same way an agency cut
+  // is, so a referred host keeps less of what she earns (a deliberate choice:
+  // REBU's commission is untouched).
+  //
+  // A host referrer is paid in ₹ as an earning she can withdraw; a referrer who
+  // is not a host is paid the same value in coins.
+  referral: {
+    enabled: true,
+    // ₹ paid to the referrer when someone she invited is approved as a host.
+    hostSignupBonus: 100,
+    // % of each referred host's share, paid to her referrer on every paid earning.
+    earningPct: 2,
+    // Nothing is paid until the referred host has earned this much in total (₹),
+    // so invented accounts can't be farmed for the signup bonus. 0 = pay at once.
+    minHostEarnings: 500,
+    // Most a single referral can ever pay out in ₹ (signup bonus + share). 0 = no cap.
+    maxPerReferral: 0,
+    // Days the earnings share lasts, counted from approval. 0 = for as long as she hosts.
+    earningDays: 0,
+  },
   settings: {
     maintenance: false,
     maintenanceMessage: 'REBU is getting an upgrade. We’ll be back shortly.',
@@ -250,7 +275,7 @@ export const DEFAULT_CONFIG = {
       hostApplications: true,
       agencies: true,
     },
-    hostApply: { minAge: 18, womenOnly: true, liveWomenOnly: true, autoApprove: false, requireSelfie: true, requireId: true, idTypes: ['Aadhaar', 'PAN', 'Passport', 'Driving licence'], whatsapp: '', editApproval: true }, // whatsapp: host recruitment number shown on 'Become a host'
+    hostApply: { minAge: 18, womenOnly: false, womenOnlyMigrated: true, liveWomenOnly: true, autoApprove: false, requireSelfie: true, requireId: true, idTypes: ['Aadhaar', 'PAN', 'Passport', 'Driving licence'], whatsapp: '', editApproval: true }, // whatsapp: host recruitment number shown on 'Become a host'
     moderation: {
       autoFlagKeywords: ['whatsapp', 'paytm me', 'nude', 'number do', 'telegram'],
       blockContactSharing: true,
@@ -258,8 +283,44 @@ export const DEFAULT_CONFIG = {
       liveRecordingForReview: true,
     },
     limits: { maxGuestsInLive: 2, maxRoomSeats: 8, ringTimeoutSecs: 30, freeMessagesPerDay: 0, maxCallsAtOnce: 2 },
-    support: { email: 'support@rebu.app', whatsapp: '', hours: '10 AM – 10 PM IST' },
+    // Help & support. Contact details are one shared set (Admin → App settings →
+    // Help & support); every topic and question carries an `audience`, so the
+    // user app and the host dashboard each show only what belongs to their side:
+    // 'user' (App settings), 'host' (Host app settings) or 'both'. An empty list
+    // simply hides that section in the app.
+    support: {
+      email: 'support@rebu.app',
+      whatsapp: '',
+      hours: '10 AM – 10 PM IST',
+      note: 'We reply as soon as we can.',
+      topics: [
+        { id: 'payment', title: 'Payment issue', sub: 'Coins, earnings or a payment looks wrong', icon: 'card', active: true, audience: 'both' },
+        { id: 'withdrawal', title: 'Withdrawal issue', sub: 'A withdrawal is late, rejected or wrong', icon: 'card', active: true, audience: 'host' },
+        { id: 'technical', title: 'Technical issue', sub: 'Calls, live, the app or your phone', icon: 'wrench', active: true, audience: 'both' },
+        { id: 'account', title: 'Account issue', sub: 'Login, verification, suspension', icon: 'shield', active: true, audience: 'both' },
+        { id: 'report', title: 'Report a problem', sub: 'A user, a call or something unsafe', icon: 'alert', active: true, audience: 'both' },
+        { id: 'other', title: 'Other', sub: 'Anything else', icon: 'help', active: true, audience: 'both' },
+      ],
+      // Answers the user app shows on Profile → Help & support, and the host
+      // dashboard on Help & support. Seeded so both screens have content.
+      faqs: [
+        { id: 'f-coins', q: 'How do coins work?', a: 'Coins pay for audio and video calls (charged per minute), gifts and premium features. Recharge any time from your wallet.', active: true, audience: 'user' },
+        { id: 'f-become-host', q: 'How do I become a host?', a: 'Anyone 18+ can apply. Go to Profile → Become a host, finish verification and apply directly or with an agency code. Hosts earn from calls, chats and gifts.', active: true, audience: 'user' },
+        { id: 'f-refund', q: 'Can I get a refund on coins?', a: 'Coins are non-refundable once spent. If a call failed or a payment looks wrong, raise a Payment issue here and we will check it.', active: true, audience: 'user' },
+        { id: 'f-payout', q: 'When are withdrawals paid out?', a: 'Every request is checked by the admin team. Once approved, the Withdraw screen shows when the money reaches your bank account or UPI.', active: true, audience: 'host' },
+        { id: 'f-earnings', q: 'How are my earnings worked out?', a: 'Coins users spend on you are converted to rupees at the live rate, less REBU’s commission and your agency share if you have one. The Menu tab shows the full breakdown.', active: true, audience: 'host' },
+        { id: 'f-contact', q: 'How do I contact REBU?', a: 'Use the contact details on this screen, or pick a topic above and write to us. We reply during support hours.', active: true, audience: 'both' },
+      ],
+    },
   },
 }
+
+// Icons a support topic may use. The app maps each name to a drawn icon, and the
+// admin panel offers exactly this list, so a name outside it can never be saved.
+export const SUPPORT_ICONS = ['card', 'wrench', 'shield', 'alert', 'help', 'phone', 'video', 'chat', 'wallet', 'user', 'gift', 'live', 'settings', 'clock', 'mail']
+
+// Who a support topic or question is shown to. 'both' is the default, so rows
+// saved before audiences existed keep reaching everyone.
+export const SUPPORT_AUDIENCES = ['both', 'user', 'host']
 
 export const CONFIG_KEYS = Object.keys(DEFAULT_CONFIG)

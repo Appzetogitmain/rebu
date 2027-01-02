@@ -96,21 +96,25 @@ check('wallet: today = all (everything is today), pending includes the withdrawa
 }
 
 r = await call('GET', '/host/dash/transactions?filter=all', T)
-check('transactions: earnings + withdrawal, each with an ID and status', r.data.total === 7 && r.data.items.some(t => t.type === 'withdrawal' && t.amount === -5 && t.status === 'pending') && r.data.items.every(t => t.txnId && t.status && t.at), r.data.items?.map(t => [t.title, t.amount, t.status]))
-{
-  const earnRows = r.data.items.filter(t => t.type !== 'withdrawal')
-  check('transactions: each earning shows how it was worked out (value − commission − agency = earned)', earnRows.length === 6 && earnRows.every(t => t.breakdown && near(t.breakdown.gross - t.breakdown.commission - t.breakdown.agency, t.amount) && near(t.breakdown.net, t.amount)), earnRows.map(t => [t.type, t.breakdown]))
-  const call1 = earnRows.find(t => t.type === 'video')
-  check('transactions: a call line keeps its coins and commission %', call1.breakdown.coins > 0 && near(call1.breakdown.gross, call1.breakdown.coins * getConfig().economy.coinInr) && typeof call1.breakdown.commissionPct === 'number', call1.breakdown)
-  const wdRow = r.data.items.find(t => t.type === 'withdrawal')
-  check('transactions: a withdrawal shows amount, fee and what is sent', near(wdRow.breakdown.amount, 5) && near(wdRow.breakdown.amount - wdRow.breakdown.fee, wdRow.breakdown.net), wdRow.breakdown)
-}
-r = await call('GET', '/host/dash/transactions?filter=withdrawal', T)
-check('filter: withdrawals only', r.data.items.length === 1 && r.data.items[0].type === 'withdrawal')
+check('transactions: earnings only — no withdrawal, no bonus', r.data.total === 5 && !r.data.items.some(t => t.type === 'withdrawal' || t.type === 'bonus') && r.data.items.every(t => t.txnId && t.status && t.at), r.data.items?.map(t => [t.title, t.amount, t.status]))
+check('transactions: every row shows how it was worked out (value − commission − agency = earned)', r.data.items.every(t => t.breakdown && near(t.breakdown.gross - t.breakdown.commission - t.breakdown.agency, t.amount) && near(t.breakdown.net, t.amount)), r.data.items.map(t => [t.type, t.breakdown]))
+check('transactions: the paying user is a code, never a name', r.data.items.filter(t => t.type !== 'bonus').every(t => /^U[0-9A-F]{6}$/.test(t.userCode)) && !JSON.stringify(r.data.items).includes('Arjun'), r.data.items.map(t => [t.type, t.userCode, t.detail]))
+
+r = await call('GET', '/host/dash/transactions?filter=voice', T)
+check('filter: audio calls — one row per call with its minutes and earning', r.data.total === 1 && r.data.items[0].type === 'voice' && r.data.items[0].minutes === 3 && near(r.data.items[0].amount, eA.net) && near(r.data.totals.net, eA.net) && r.data.totals.minutes === 3, [r.data.items[0], r.data.totals])
+r = await call('GET', '/host/dash/transactions?filter=video', T)
+check('filter: video calls are separate, with their own minutes and total', r.data.total === 1 && r.data.items[0].type === 'video' && r.data.items[0].minutes === 2 && near(r.data.items[0].amount, eV.net) && near(r.data.totals.net, eV.net), [r.data.items[0], r.data.totals])
+r = await call('GET', '/host/dash/transactions?filter=live_gift', T)
+check('filter: live streaming gifts only, with the sender code', r.data.total === 1 && near(r.data.items[0].amount, eL.net) && r.data.items[0].userCode === `U${String(fan._id).slice(-6).toUpperCase()}`, r.data.items)
 r = await call('GET', '/host/dash/transactions?filter=gift', T)
-check('filter: gifts only', r.data.items.length === 2 && r.data.items.every(t => t.type === 'gift'))
-r = await call('GET', '/host/dash/transactions?filter=bonus', T)
-check('filter: bonus only', r.data.items.length === 1 && r.data.items[0].type === 'bonus')
+check('filter: gifts outside lives only', r.data.total === 1 && near(r.data.items[0].amount, eG.net), r.data.items)
+r = await call('GET', '/host/dash/transactions?filter=chat', T)
+check('filter: messages — the user code and what it paid', r.data.total === 1 && near(r.data.items[0].amount, eM.net) && near(r.data.totals.net, eM.net) && r.data.items[0].userCode, [r.data.items[0], r.data.totals])
+
+r = await call('GET', '/host/withdrawals?kind=adjustments', T)
+check('withdrawals screen: the bonus lives here, not in the transaction history', r.data.total === 1 && r.data.items[0].kind === 'adjustment' && near(r.data.items[0].amount, eB.net) && /Bonus/.test(r.data.items[0].title), r.data.items)
+r = await call('GET', '/host/withdrawals', T)
+check('withdrawals screen: the withdrawal list itself is unchanged', r.data.total === 1 && r.data.items[0].amount === 5, r.data.items?.map(x => [x.amount, x.status]))
 
 r = await call('GET', '/host/dash/agency', T)
 check('agency: name, code, manager, cut, rules, performance', r.data.agency?.code === 'DASH2026' && r.data.agency.manager.name === 'Meena' && r.data.agency.cut === 10 && r.data.agency.rules === 'Be on time.' && r.data.performance.rankInAgency === 1 && r.data.performance.agencyFromMe > 0, r.data)

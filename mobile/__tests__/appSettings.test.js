@@ -2,6 +2,7 @@ import {
   appGate,
   compareVersions,
   featureOn,
+  supportFor,
 } from '../src/utils/appSettings';
 
 const cfg = s => ({ settings: s });
@@ -27,4 +28,31 @@ test('features stay on until switched off', () => {
   expect(featureOn(null, 'gifts')).toBe(true);
   expect(featureOn(cfg({ features: {} }), 'gifts')).toBe(true);
   expect(featureOn(cfg({ features: { gifts: false } }), 'gifts')).toBe(false);
+});
+
+test('help & support is split by audience', () => {
+  const config = {
+    settings: {
+      support: {
+        email: 'support@rebu.app',
+        topics: [
+          { id: 'a', title: 'Payment', audience: 'both' },
+          { id: 'b', title: 'Withdrawal', audience: 'host' },
+          { id: 'c', title: 'Recharge', audience: 'user' },
+          { id: 'd', title: 'Legacy row' },
+        ],
+        faqs: [{ id: 'f1', q: 'Payout?', audience: 'host' }],
+      },
+    },
+  };
+  const users = supportFor(config, 'user');
+  const hosts = supportFor(config, 'host');
+  // Contact details are shared; the lists are not.
+  expect(users.email).toBe('support@rebu.app');
+  expect(users.topics.map(t => t.id)).toEqual(['a', 'c', 'd']);
+  expect(hosts.topics.map(t => t.id)).toEqual(['a', 'b', 'd']);
+  expect(users.faqs).toEqual([]);
+  expect(hosts.faqs.map(f => f.id)).toEqual(['f1']);
+  // Nothing configured at all is an empty screen, not a crash.
+  expect(supportFor(null, 'user').topics).toEqual([]);
 });

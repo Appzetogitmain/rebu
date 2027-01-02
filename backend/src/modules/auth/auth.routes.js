@@ -5,11 +5,12 @@ import rateLimit from 'express-rate-limit'
 import { z } from 'zod'
 import { env } from '../../config/env.js'
 import { ah, parse } from '../../core/http.js'
-import { ApiError, badRequest, forbidden } from '../../core/errors.js'
-import { assertNotBlocked, signAdminToken, signUserToken } from '../../core/auth.js'
+import { ApiError, badRequest, forbidden, rateLimited } from '../../core/errors.js'
+import { assertNotBlocked, signAdminToken, signSignupToken, signUserToken } from '../../core/auth.js'
 import { User } from '../users/user.model.js'
 import { Admin } from '../admins/admin.model.js'
-import { creditCoins } from '../wallet/economy.service.js'
+import { HostApplication } from '../hosts/hosts.models.js'
+import { statusOut } from './signup.routes.js'
 import { getConfig } from '../config/config.service.js'
 
 // OTP codes live here briefly (hashed); a TTL index cleans them up.
@@ -85,7 +86,7 @@ async function deliverOtp(phone, code) {
   }
 }
 
-const otpLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false })
+const otpLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: env.otpSendLimit, standardHeaders: true, legacyHeaders: false, handler: rateLimited('code requests') })
 
 export const authRoutes = Router()
 
@@ -135,23 +136,37 @@ authRoutes.post(
     }
     await row.deleteOne()
 
-    let user = await User.findOne({ phone })
-    let isNew = false
-    if (!user) {
-      user = await User.create({ phone, fixedOtp: !!getConfig().settings.otp.fixedCode })
-      isNew = true
-      const gift = getConfig().economy.newUserCoins
-      if (gift > 0) await creditCoins(user._id, gift, { type: 'signup_bonus', title: 'Welcome gift' })
-      user = await User.findById(user._id)
+    // The number is verified. What happens next depends on what REBU already
+    // knows about it — `stage` tells the app which screen to open. A number
+    // nobody has used before gets no account here, only a signup token: the
+    // account is created when she picks a side (POST /signup/user), or, if she
+    // applies to host, when an admin approves her.
+    const user = await User.findOne({ phone })
+    if (user) {
+      await assertNotBlocked(user)
+      user.lastActive = new Date()
+      await user.save()
+      // An account that never finished the profile resumes where it stopped.
+      const stage = user.profileDone || user.host?.approved ? 'app' : 'profile'
+      return res.json({ stage, token: signUserToken(user), isNew: !user.profileDone, user: user.toSelf() })
     }
-    await assertNotBlocked(user)
-    user.lastActive = new Date()
-    await user.save()
-    res.json({ token: signUserToken(user), isNew, user: user.toSelf() })
+    // No account, but a host application on this number: she can't come in
+    // until it is decided, so she sees where it stands instead.
+    const app = await HostApplication.findOne({ phone, user: null }).sort({ createdAt: -1 })
+    if (app && app.status === 'pending') {
+      return res.json({ stage: 'host_review', signupToken: signSignupToken(phone), application: statusOut(app) })
+    }
+    res.json({
+      stage: 'choose',
+      signupToken: signSignupToken(phone),
+      isNew: true,
+      // A refused application: the chooser leads with "fix and send again".
+      application: app ? statusOut(app) : null,
+    })
   }),
 )
 
-const adminLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false })
+const adminLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false, handler: rateLimited('sign-in attempts') })
 
 authRoutes.post(
   '/admin/login',

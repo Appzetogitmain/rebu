@@ -5,7 +5,7 @@ import { Admin } from '../admins/admin.model.js'
 import { User } from '../users/user.model.js'
 import { CoinTxn, Payment } from '../wallet/wallet.models.js'
 import { Dispute, Earning, Withdrawal } from '../earnings/earnings.models.js'
-import { HostApplication, HostProfileEdit } from '../hosts/hosts.models.js'
+import { HostApplication, HostKyc, HostProfileEdit } from '../hosts/hosts.models.js'
 import { Report, SupportTicket } from '../reports/reports.models.js'
 import { DAY, dayExpr, dayKeys, istDayStart, optModel, round2, TZ, withId, whoMap } from './admin.util.js'
 
@@ -148,9 +148,10 @@ badgesAdmin.get(
     const a = req.admin
     const Live = optModel('Live')
     const when = (page, q) => (a.can(page) ? q : null)
-    const [pendingApplications, pendingEdits, withdrawalsRequested, openReports, openDisputes, openTickets, liveNow] = await Promise.all([
+    const [pendingApplications, pendingEdits, pendingKyc, withdrawalsRequested, openReports, openDisputes, openTickets, liveNow] = await Promise.all([
       when('applications', HostApplication.countDocuments({ status: 'pending' })),
       when('applications', HostProfileEdit.countDocuments({ status: 'pending' })),
+      when('kyc', HostKyc.countDocuments({ status: 'pending' })),
       // New requests, plus payouts the host says never arrived.
       when('withdrawals', Withdrawal.countDocuments({ $or: [{ status: 'requested' }, { status: { $in: ['processing', 'paid'] }, 'receipt.status': 'not_received' }] })),
       when('reports', Report.countDocuments({ status: 'open' })),
@@ -158,6 +159,6 @@ badgesAdmin.get(
       when('support', SupportTicket.countDocuments({ status: 'open' })),
       when('lives', Live ? Live.countDocuments({ status: 'live' }) : 0),
     ])
-    res.json({ pendingApplications, pendingEdits, withdrawalsRequested, openReports, openDisputes, openTickets, liveNow })
+    res.json({ pendingApplications, pendingEdits, pendingKyc, withdrawalsRequested, openReports, openDisputes, openTickets, liveNow })
   }),
 )

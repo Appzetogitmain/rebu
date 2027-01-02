@@ -369,7 +369,7 @@ export async function sendChat(id, user, text) {
     throw new ApiError(400, 'message_flagged', 'This message can’t be sent. Keep it friendly and safe.')
   }
   const msg = { id: crypto.randomUUID(), kind: 'text', user: user._id, name: pub.name, photo: pub.photo, vip: pub.vip, frame: pub.senderTier?.color || '', text, at: new Date() }
-  await Live.updateOne({ _id: live._id }, { $push: { chat: { $each: [msg], $slice: -CHAT_KEEP } } })
+  await Live.updateOne({ _id: live._id }, { $inc: { comments: 1 }, $push: { chat: { $each: [msg], $slice: -CHAT_KEEP } } })
   const message = chatOut(msg)
   toLive(live._id, 'live:chat', { liveId: sid(live._id), message })
   return { message }
@@ -515,14 +515,14 @@ export async function recordLiveGift(liveId, fromUser, gift) {
 
   const bumped = await Live.findOneAndUpdate(
     { _id: liveId, 'gifters.user': from._id },
-    { $inc: { diamonds: coins, 'gifters.$.coins': coins }, $set: { 'gifters.$.name': pub.name, 'gifters.$.photo': pub.photo }, $push: { chat: { $each: [msg], $slice: -CHAT_KEEP } } },
+    { $inc: { diamonds: coins, giftCount: g.count, 'gifters.$.coins': coins }, $set: { 'gifters.$.name': pub.name, 'gifters.$.photo': pub.photo }, $push: { chat: { $each: [msg], $slice: -CHAT_KEEP } } },
     { returnDocument: 'after', projection: { diamonds: 1 } },
   )
   const live =
     bumped ||
     (await Live.findByIdAndUpdate(
       liveId,
-      { $inc: { diamonds: coins }, $push: { gifters: { user: from._id, name: pub.name, photo: pub.photo, coins }, chat: { $each: [msg], $slice: -CHAT_KEEP } } },
+      { $inc: { diamonds: coins, giftCount: g.count }, $push: { gifters: { user: from._id, name: pub.name, photo: pub.photo, coins }, chat: { $each: [msg], $slice: -CHAT_KEEP } } },
       { returnDocument: 'after', projection: { diamonds: 1 } },
     ))
   if (!live) throw notFound('Live')

@@ -10,7 +10,9 @@ import { hostTargetRoutes } from './targets.js'
 import { dashRoutes } from './dashboard.routes.js'
 import { submitProfileEdit } from './profileEdits.js'
 import { Live } from '../lives/live.model.js'
-import { Agency, HostApplication, PayoutMethod } from './hosts.models.js'
+import { Agency, HostApplication, HostKyc, PayoutMethod } from './hosts.models.js'
+import { bankFields, kycOut, upiField } from './kyc.service.js'
+import { validateCode } from './referral.service.js'
 import { Dispute, Earning, Withdrawal } from '../earnings/earnings.models.js'
 import { hostBalance, withTxn } from '../wallet/economy.service.js'
 import { getConfig } from '../config/config.service.js'
@@ -85,6 +87,7 @@ export function applicationSchema() {
         })
       : z.object({ type: z.enum(hostApply.idTypes), last4: z.string().trim().regex(/^[A-Za-z0-9]{4}$/), photo: url.optional() }).optional(),
     agencyCode: z.string().trim().toUpperCase().max(20).optional().nullable(),
+    referralCode: z.string().trim().toUpperCase().max(20).optional().nullable(),
     rates: z.object({ video: z.number().int(), voice: z.number().int() }),
   })
 }
@@ -111,7 +114,11 @@ hostRoutes.post(
     }
     const agencyCode = (settings.features?.agencies !== false && data.agencyCode) || undefined
     const flags = await applicationFlags({ agencyCode, bio: data.bio, dob: data.dob })
-    let app = await HostApplication.create({ ...data, agencyCode, user: req.user._id, flags, status: 'pending' })
+    // Check the referral code now, while she can still fix a typo. It is only
+    // bound to her account if and when the application is approved.
+    const referrer = await validateCode(data.referralCode, req.user._id)
+    if (referrer) flags.push('Applied with a referral code')
+    let app = await HostApplication.create({ ...data, agencyCode, referralCode: referrer ? data.referralCode : undefined, user: req.user._id, flags, status: 'pending' })
 
     toAdmins('application:new', { id: String(app._id) })
     if (settings.hostApply.autoApprove) app = await approveApplication(app, 'Auto-approve')
@@ -396,7 +403,6 @@ hostRoutes.post(
 
 // ---- Payout methods -----------------------------------------------------------
 
-const MAX_METHODS = 5
 const holderName = u => u.host.displayName || u.name
 
 const methodOut = m => ({
@@ -411,48 +417,62 @@ const methodOut = m => ({
   createdAt: m.createdAt,
 })
 
+// The saved accounts, which now come from verified KYC and are read-only here.
 hostRoutes.get(
   '/payout-methods',
   ah(async (req, res) => {
-    const items = await PayoutMethod.find({ host: req.user._id }).sort({ createdAt: 1 })
-    res.json({ items: items.map(methodOut), holder: holderName(req.user) })
+    const [items, k] = await Promise.all([
+      PayoutMethod.find({ host: req.user._id }).sort({ createdAt: 1 }),
+      HostKyc.findOne({ host: req.user._id }, { status: 1, reason: 1 }),
+    ])
+    res.json({ items: items.map(methodOut), holder: holderName(req.user), kyc: { status: k?.status || 'none', reason: k?.reason || '' } })
   }),
 )
 
-const methodSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('upi'), upi: z.string().trim().regex(/^[\w.-]{2,}@[a-zA-Z]{2,}$/, 'Enter a valid UPI ID') }),
-  z.object({
-    kind: z.literal('bank'),
-    account: z.string().trim().regex(/^\d{9,18}$/, 'Account number must be 9–18 digits'),
-    ifsc: z.string().trim().toUpperCase().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'Invalid IFSC'),
+// ---- KYC: Aadhaar and the account she is paid into ----------------------------
+
+hostRoutes.get(
+  '/kyc',
+  ah(async (req, res) => {
+    const k = await HostKyc.findOne({ host: req.user._id })
+    res.json({ kyc: kycOut(k), holder: holderName(req.user) })
   }),
-])
+)
+
+const kycSchema = z.object({
+  aadhaarName: z.string().trim().min(2, 'Enter the name on your Aadhaar card').max(80),
+  aadhaarNumber: z.string().trim().regex(/^\d{12}$/, 'Aadhaar number must be 12 digits'),
+  aadhaarFront: z.string().trim().url('Upload the front of your Aadhaar card'),
+  aadhaarBack: z.string().trim().url('Upload the back of your Aadhaar card'),
+  ...bankFields,
+  passbook: z.string().trim().url().optional(),
+  upi: upiField.optional().or(z.literal('')),
+})
 
 hostRoutes.post(
-  '/payout-methods',
+  '/kyc',
   ah(async (req, res) => {
-    const m = parse(methodSchema, req.body)
+    const b = parse(kycSchema, req.body)
     const host = req.user._id
-    if ((await PayoutMethod.countDocuments({ host })) >= MAX_METHODS) throw conflict(`You can save up to ${MAX_METHODS} payout accounts.`)
-    const dupe = m.kind === 'upi' ? { host, kind: 'upi', upi: m.upi } : { host, kind: 'bank', account: m.account, ifsc: m.ifsc }
-    if (await PayoutMethod.exists(dupe)) throw conflict('This account is already saved.')
-    const doc = await PayoutMethod.create({
-      ...m,
-      host,
-      holder: holderName(req.user),
-      label: m.kind === 'upi' ? `UPI · ${m.upi}` : `Bank ${maskAccount(m.account)}`,
-    })
-    res.status(201).json({ method: methodOut(doc) })
-  }),
-)
-
-hostRoutes.delete(
-  '/payout-methods/:id',
-  ah(async (req, res) => {
-    if (!mongoose.isValidObjectId(req.params.id)) throw notFound('Payout account')
-    const r = await PayoutMethod.deleteOne({ _id: req.params.id, host: req.user._id })
-    if (!r.deletedCount) throw notFound('Payout account')
-    res.json({ ok: true })
+    const k = await HostKyc.findOne({ host })
+    if (k?.status === 'pending') throw conflict('Your details are already being checked.')
+    if (k?.status === 'verified') throw conflict('Your details are verified. Contact support to change them.')
+    const doc = await HostKyc.findOneAndUpdate(
+      { host },
+      {
+        host,
+        aadhaar: { name: b.aadhaarName, number: b.aadhaarNumber, last4: b.aadhaarNumber.slice(-4), front: b.aadhaarFront, back: b.aadhaarBack },
+        bank: { holder: b.holder, account: b.account, last4: b.account.slice(-4), ifsc: b.ifsc, bankName: b.bankName, branch: b.branch, passbook: b.passbook },
+        upi: b.upi || '',
+        status: 'pending',
+        reason: '',
+        submittedAt: new Date(),
+        $unset: { reviewedBy: 1, reviewedAt: 1 },
+      },
+      { new: true, upsert: true, setDefaultsOnInsert: true },
+    )
+    toAdmins('kyc:new', { host: String(host) })
+    res.status(201).json({ kyc: kycOut(doc) })
   }),
 )
 
@@ -516,10 +536,14 @@ hostRoutes.post(
     )
     const amount = round2(raw)
     const { economy, withdrawal: rules } = getConfig()
-    if (amount < economy.minWithdraw) throw badRequest(`The minimum withdrawal is ₹${economy.minWithdraw}.`)
-    const m = await PayoutMethod.findOne({ _id: methodId, host: req.user._id })
-    if (!m) throw notFound('Payout account')
     const hostId = req.user._id
+    const kyc = await HostKyc.findOne({ host: hostId }, { status: 1 })
+    if (kyc?.status !== 'verified') {
+      throw new ApiError(400, 'kyc_required', 'Complete your KYC verification before withdrawing.')
+    }
+    if (amount < economy.minWithdraw) throw badRequest(`The minimum withdrawal is ₹${economy.minWithdraw}.`)
+    const m = await PayoutMethod.findOne({ _id: methodId, host: hostId })
+    if (!m) throw notFound('Payout account')
 
     const w = await withTxn(async s => {
       // Touch the host's user doc first: concurrent withdrawals then hit a write
@@ -607,16 +631,42 @@ hostRoutes.post(
   }),
 )
 
+// Money REBU added or took off the host's balance by hand: bonuses and
+// adjustments. They aren't earnings from a user, so the transaction history
+// leaves them out and they are shown here, beside the withdrawals.
+const ADJUST_Q = host => ({ host, $or: [{ source: 'bonus' }, { net: { $lt: 0 } }] })
+
+/** Shaped like a withdrawal so the Withdrawals screen can list them together. */
+const adjustmentOut = e => ({
+  id: String(e._id),
+  kind: 'adjustment',
+  amount: Math.round((e.net || 0) * 100) / 100,
+  title: e.net < 0 ? 'Deducted by REBU' : e.source === 'bonus' ? 'Bonus from REBU' : 'Added by REBU',
+  detail: e.detail || '',
+  coins: e.coins || 0,
+  status: e.status === 'reversed' ? 'reversed' : 'completed',
+  createdAt: e.createdAt,
+  ts: new Date(e.createdAt).getTime(),
+})
+
 hostRoutes.get(
   '/withdrawals',
   ah(async (req, res) => {
     const p = paging(req.query)
+    const f = parse(z.object({ kind: z.enum(['withdrawals', 'adjustments']).default('withdrawals') }), req.query)
+    const [balance, limits] = await Promise.all([hostBalance(req.user._id), withdrawLimits(req.user._id)])
+    if (f.kind === 'adjustments') {
+      const q = ADJUST_Q(req.user._id)
+      const [items, total] = await Promise.all([
+        Earning.find(q).sort({ createdAt: -1 }).skip(p.skip).limit(p.limit).lean(),
+        Earning.countDocuments(q),
+      ])
+      return res.json({ balance, limits, ...paged(items.map(adjustmentOut), total, p) })
+    }
     const q = { host: req.user._id }
-    const [items, total, balance, limits] = await Promise.all([
+    const [items, total] = await Promise.all([
       Withdrawal.find(q).sort({ createdAt: -1 }).skip(p.skip).limit(p.limit).lean(),
       Withdrawal.countDocuments(q),
-      hostBalance(req.user._id),
-      withdrawLimits(req.user._id),
     ])
     res.json({ balance, limits, ...paged(items.map(withdrawalOut), total, p) })
   }),

@@ -44,7 +44,8 @@ function TabIcons({ frame, right }) {
 /** The icons the focused tab registered (the Events megaphone by default). */
 export function TabTopBarRight({ routeKey }) {
   const slot = useSlot(routeKey);
-  return slot?.right || <EventsIcon />;
+  const { isHost } = useApp();
+  return slot?.right || (isHost ? null : <EventsIcon />);
 }
 
 function EventsIcon() {
@@ -58,24 +59,30 @@ function EventsIcon() {
 
 export function TopBarView({ right }) {
   const navigation = useNavigation();
-  const { user, coins } = useApp();
+  const { user, coins, isHost } = useApp();
+  // Hosts carry the balance pill at the far right (client request); for users it
+  // stays beside their photo on the left.
+  const pill = (
+    <Pressable
+      style={styles.coins}
+      onPress={() => navigation.navigate('Wallet')}
+    >
+      <CoinIcon size={18} />
+      <Txt style={styles.coinsText}>{num(coins)}</Txt>
+      <View style={styles.coinsPlus}>
+        <Plus size={14} color={colors.white} strokeWidth={3} />
+      </View>
+    </Pressable>
+  );
   return (
     <View style={styles.top}>
       <Pressable onPress={() => navigation.navigate('Me')} hitSlop={6}>
         <Image source={{ uri: user.photos[0] }} style={styles.me} />
       </Pressable>
-      <Pressable
-        style={styles.coins}
-        onPress={() => navigation.navigate('Wallet')}
-      >
-        <CoinIcon size={18} />
-        <Txt style={styles.coinsText}>{num(coins)}</Txt>
-        <View style={styles.coinsPlus}>
-          <Plus size={14} color={colors.white} strokeWidth={3} />
-        </View>
-      </Pressable>
+      {isHost ? null : pill}
       <View style={styles.flex} />
-      {right || <EventsIcon />}
+      {right || (isHost ? null : <EventsIcon />)}
+      {isHost ? pill : null}
     </View>
   );
 }

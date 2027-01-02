@@ -7,7 +7,7 @@ import { toUser } from '../../core/realtime.js'
 import { Admin } from '../admins/admin.model.js'
 import { audit } from '../audit/audit.model.js'
 import { User, hostCategoryOf } from '../users/user.model.js'
-import { Agency, HostApplication, PayoutMethod } from '../hosts/hosts.models.js'
+import { Agency, HostApplication, HostKyc, PayoutMethod } from '../hosts/hosts.models.js'
 import { Earning, Withdrawal } from '../earnings/earnings.models.js'
 import { adjustEarnings, hostBalance, levelForGifts } from '../wallet/economy.service.js'
 import { registerHost } from '../hosts/hosts.service.js'
@@ -208,7 +208,7 @@ hostsAdmin.get(
     const Call = optModel('Call')
     const Live = optModel('Live')
     const since30 = new Date(Date.now() - 30 * 24 * 3600 * 1000)
-    const [balance, calls, lives, withdrawals, reports, bySource, recent, agency, methods] = await Promise.all([
+    const [balance, calls, lives, withdrawals, reports, bySource, recent, agency, methods, kyc] = await Promise.all([
       hostBalance(id),
       Call ? Call.find({ host: id }).sort({ createdAt: -1 }).limit(50).lean() : [],
       Live ? Live.find({ owner: id }, { chat: 0, viewerIds: 0, uniqueViewers: 0, ticketHolders: 0 }).sort({ createdAt: -1 }).limit(30).lean() : [],
@@ -229,6 +229,7 @@ hostsAdmin.get(
       Earning.find({ host: id }).sort({ createdAt: -1 }).limit(30).lean(),
       u.host.agencyId ? Agency.findById(u.host.agencyId).lean() : null,
       PayoutMethod.find({ host: id }).lean(),
+      HostKyc.findOne({ host: id }, { status: 1, reason: 1, 'bank.last4': 1, 'bank.ifsc': 1, 'bank.holder': 1, upi: 1, submittedAt: 1, reviewedAt: 1 }).lean(),
     ])
     const users = await whoMap(calls.map(c => c.caller))
     // Answer rate: calls the host picked up out of those that rang them (30 days).
@@ -256,6 +257,7 @@ hostsAdmin.get(
       },
       agency: agency ? withId(agency) : null,
       payoutMethods: methods.map(m => ({ ...withId(m), account: m.account ? `••••${m.account.slice(-4)}` : undefined })),
+      kyc: kyc ? { status: kyc.status, reason: kyc.reason || '', bank: kyc.bank, upi: kyc.upi || '', submittedAt: kyc.submittedAt, reviewedAt: kyc.reviewedAt } : { status: 'none' },
       calls: calls.map(c => ({ ...withId(c), user: users.get(String(c.caller)) || { id: String(c.caller) } })),
       lives: lives.map(withId),
       withdrawals: withdrawals.map(withId),

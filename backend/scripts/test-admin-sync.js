@@ -31,7 +31,19 @@ async function call(method, path, token, body) {
 }
 async function login(phone, code) {
   const s = await call('POST', '/auth/otp/send', null, { phone })
-  return call('POST', '/auth/otp/verify', null, { phone, code: code || s.body.devCode })
+  const v = await call('POST', '/auth/otp/verify', null, { phone, code: code || s.body.devCode })
+  // A number REBU has never seen gets no account from OTP alone any more — it
+  // picks User or Host first. These tests all want ordinary users.
+  if (v.body?.stage === 'choose') {
+    const r = await call('POST', '/signup/user', v.body.signupToken, {
+      name: 'Test User',
+      gender: 'Male',
+      dob: '2000-01-01',
+      photos: ['https://example.com/photo.jpg'],
+    })
+    return r
+  }
+  return v
 }
 /** Socket that records events; got() waits for the next match and clears the log. */
 async function connect(token, kind) {
@@ -81,9 +93,19 @@ ok(r.status === 200 && (await P.got('user:updated', mine(uid))), 'profile edit r
 ok((await call('GET', `/admin/users/${uid}`, admin)).body.user.bio === 'Loves long walks', 'and the new bio is there')
 r = await call('PATCH', '/host/me', host.token, { available: { video: true } })
 ok(r.status === 200 && (await P.got('user:updated', mine(hid))), 'a host going online refreshes the host page', r.body)
-const pm = await call('POST', '/host/payout-methods', host.token, { kind: 'upi', upi: 'aanya@okaxis', holder: 'Aanya' })
-r = await call('POST', '/host/withdrawals', host.token, { amount: 500, methodId: pm.body.method?.id })
-ok(r.status === 201 && (await P.got('withdrawal:new')), 'a withdrawal request alerts the panel', [pm.body, r.body])
+const kycR = await call('POST', '/host/kyc', host.token, {
+  aadhaarName: 'Test Host',
+  aadhaarNumber: '234567890124',
+  aadhaarFront: 'https://example.com/front.jpg',
+  aadhaarBack: 'https://example.com/back.jpg',
+  holder: 'Test Host',
+  account: '123456789012',
+  ifsc: 'HDFC0001234',
+})
+await call('POST', `/admin/kyc/${hid}/verify`, admin, {})
+const pm = await call('GET', '/host/payout-methods', host.token)
+r = await call('POST', '/host/withdrawals', host.token, { amount: 500, methodId: pm.body.items?.[0]?.id })
+ok(r.status === 201 && (await P.got('withdrawal:new')), 'a withdrawal request alerts the panel', [kycR.body, pm.body, r.body])
 
 section('Suspend and ban')
 const statuses = async () => {

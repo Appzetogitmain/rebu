@@ -18,8 +18,10 @@ const age = dob => (dob ? Math.floor((Date.now() - new Date(dob)) / (365.25 * 24
 function appRow(a, u) {
   return {
     ...withId(a),
-    user: String(a.user),
-    phone: u?.phone,
+    // Null for an application sent at sign-up: there is no REBU account behind
+    // it yet, and approving it is what creates one.
+    user: a.user ? String(a.user) : null,
+    phone: u?.phone || a.phone || null,
     avatar: a.photos?.[0] || null,
     age: age(a.dob),
     idType: a.id?.type,
@@ -61,7 +63,7 @@ applicationsAdmin.get(
     const f = { status }
     if (q.q) {
       const r = rx(q.q)
-      f.$or = [{ name: r }, { agencyCode: r }, ...(/^[a-f\d]{24}$/i.test(q.q.trim()) ? [{ _id: q.q.trim() }, { user: q.q.trim() }] : [])]
+      f.$or = [{ name: r }, { agencyCode: r }, { phone: r }, ...(/^[a-f\d]{24}$/i.test(q.q.trim()) ? [{ _id: q.q.trim() }, { user: q.q.trim() }] : [])]
     }
     // Oldest pending first (FIFO queue); decided ones newest first.
     const sort = status === 'pending' ? { createdAt: 1 } : { reviewedAt: -1, createdAt: -1 }
@@ -70,7 +72,8 @@ applicationsAdmin.get(
       HostApplication.countDocuments(f),
       HostApplication.aggregate([{ $group: { _id: '$status', n: { $sum: 1 } } }]),
     ])
-    const users = new Map((await User.find({ _id: { $in: rows.map(a => a.user) } }, { phone: 1 }).lean()).map(u => [String(u._id), u]))
+    const ids = rows.map(a => a.user).filter(Boolean)
+    const users = new Map((await User.find({ _id: { $in: ids } }, { phone: 1 }).lean()).map(u => [String(u._id), u]))
     res.json({
       ...paged(rows.map(a => appRow(a, users.get(String(a.user)))), total, pg),
       counts: Object.fromEntries(counts.map(c => [c._id, c.n])),
@@ -84,10 +87,15 @@ applicationsAdmin.get(
     const a = await HostApplication.findById(req.params.id).lean()
     if (!a) throw notFound('Application')
     const code = (a.agencyCode || '').trim().toUpperCase()
+    // With no account yet, the phone number is the only thread back to her, so
+    // it is what finds both the account (if one appeared meanwhile) and her
+    // earlier attempts.
+    const who = a.user ? { _id: a.user } : a.phone ? { phone: a.phone } : null
+    const history = a.user ? { user: a.user } : a.phone ? { phone: a.phone } : null
     const [u, agency, prevApps] = await Promise.all([
-      User.findById(a.user, { phone: 1, name: 1, createdAt: 1, status: 1, 'host.approved': 1 }).lean(),
+      who ? User.findOne(who, { phone: 1, name: 1, createdAt: 1, status: 1, 'host.approved': 1 }).lean() : null,
       code ? Agency.findOne({ code }).lean() : null,
-      HostApplication.find({ user: a.user, _id: { $ne: a._id } }, { status: 1, reasons: 1, createdAt: 1 }).sort({ createdAt: -1 }).lean(),
+      history ? HostApplication.find({ ...history, _id: { $ne: a._id } }, { status: 1, reasons: 1, createdAt: 1 }).sort({ createdAt: -1 }).lean() : [],
     ])
     // Neighbours in the pending queue for prev/next navigation.
     const [prev, next] = await Promise.all([
@@ -121,9 +129,10 @@ applicationsAdmin.post(
     const approve = await hostsService('approveApplication')
     if (!approve) throw notReady('Host approval')
     const a = await pendingApp(req.params.id)
-    // Applications sent before hosting became women-only can't be approved.
-    if (getConfig().settings.hostApply.womenOnly && a.gender !== 'Female') {
-      throw badRequest('Hosting is open to women only. Reject this application, or turn off "Women only" in App settings.')
+    // Only while an admin has switched "Women only" back on; hosting is open to
+    // every gender by default.
+    if (getConfig().settings.hostApply.womenOnly === true && a.gender !== 'Female') {
+      throw badRequest('Hosting is open to women only. Reject this application, or turn off "Women only" in Host app settings → Who may host.')
     }
     const result = await approve(a, req.admin.name)
     await audit(req, `Approved host application — ${a.name}`, a._id, { user: String(a.user) })
