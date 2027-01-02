@@ -74,6 +74,8 @@ const applicationSchema = new Schema(
     selfie: String,
     faceMatch: Number, // 0-100 from the face-match provider (null until checked)
     id: { type: { type: String }, last4: String, photo: String },
+    // PAN is collected alongside Aadhaar in the app form (number only, no photo).
+    pan: String,
     agencyCode: String,
     referralCode: String, // typed by the applicant; resolved to a user at approval
     rates: { video: Number, voice: Number },

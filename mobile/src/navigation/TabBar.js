@@ -7,23 +7,19 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  AudioLines,
   LayoutGrid,
   MessageCircleMore,
   Search,
   ThumbsUp,
   UserRound,
-  Video,
 } from 'lucide-react-native';
 import { colors, fonts } from '../theme';
 import Txt from '../components/Txt';
 import { useApp } from '../context/AppContext';
 
 const TABS = {
-  ForYou: { label: 'For You', icon: ThumbsUp, fill: true },
-  VideoRooms: { label: 'Video', icon: Video, fill: true },
+  ForYou: { label: 'Home', icon: ThumbsUp, fill: true },
   SearchTab: { label: 'Search', icon: Search, fill: false },
-  AudioRooms: { label: 'Audio', icon: AudioLines, fill: false },
   Chats: { label: 'Chat', icon: MessageCircleMore, fill: true },
   HostMenu: { label: 'Menu', icon: LayoutGrid, fill: false }, // hosts only: Host Dashboard
   MeTab: { label: 'Me', icon: UserRound, fill: false }, // users only: profile + Log out

@@ -7,55 +7,41 @@
 // Only a number REBU has never seen reaches this screen; everyone else is
 // signed in by /auth/otp/verify (see OtpScreen).
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
-import {
-  BadgeCheck,
-  ChevronRight,
-  Clock3,
-  Heart,
-  IndianRupee,
-  ShieldCheck,
-  Video,
-} from 'lucide-react-native';
-import { colors, fonts, radius, shadow, spacing } from '../../theme';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Clock3, IndianRupee, ShieldCheck, Video } from 'lucide-react-native';
+import { bloom, fonts, space } from '../../theme';
 import { signupApi } from '../../api/client';
+import { maskPhone } from '../../utils/format';
 import Screen from '../../components/Screen';
-import Header from '../../components/Header';
 import Txt from '../../components/Txt';
-import { Card } from '../../components/ListRow';
+import BloomBackground from '../../components/BloomBackground';
+import CircularBackButton from '../../components/CircularBackButton';
+import VerificationBadge from '../../components/VerificationBadge';
+import RoleSelectionCard from '../../components/RoleSelectionCard';
+import VerificationInfoFooter from '../../components/VerificationInfoFooter';
+import GlossyHeart from '../../components/art/GlossyHeart';
+import GlossyRupeeCoin from '../../components/art/GlossyRupeeCoin';
 
-function Choice({ icon: Icon, tint, title, sub, points, onPress, disabled }) {
+/**
+ * The gradient and the floating back button sit outside the scroller, so the
+ * wash reaches under the status bar and the button never scrolls away.
+ */
+function Frame({ children, center }) {
+  const insets = useSafeAreaInsets();
   return (
-    <Pressable
-      onPress={disabled ? undefined : onPress}
-      style={({ pressed }) => [
-        styles.choice,
-        disabled && styles.disabled,
-        pressed && { opacity: 0.85 },
-      ]}
-    >
-      <View style={styles.choiceTop}>
-        <View style={[styles.choiceIcon, { backgroundColor: tint }]}>
-          <Icon size={22} color={colors.white} />
-        </View>
-        <View style={styles.flex}>
-          <Txt variant="h3">{title}</Txt>
-          <Txt variant="small">{sub}</Txt>
-        </View>
-        {disabled ? null : <ChevronRight size={20} color={colors.textFaint} />}
-      </View>
-      <View style={styles.points}>
-        {points.map(([P, text]) => (
-          <View key={text} style={styles.point}>
-            <P size={14} color={colors.textMuted} />
-            <Txt variant="tiny" style={styles.flex}>
-              {text}
-            </Txt>
-          </View>
-        ))}
-      </View>
-    </Pressable>
+    <View style={styles.root}>
+      <BloomBackground glowTop={insets.top - 70} glowHeight={440} />
+      <Screen
+        scroll={!center}
+        edges={['top', 'bottom']}
+        bg="transparent"
+        contentStyle={center ? styles.fill : styles.content}
+      >
+        {children}
+      </Screen>
+      <CircularBackButton style={[styles.back, { top: insets.top + 6 }]} />
+    </View>
   );
 }
 
@@ -80,158 +66,191 @@ export default function RoleChoiceScreen({ navigation, route }) {
 
   if (error) {
     return (
-      <Screen edges={['top', 'bottom']}>
-        <Header />
+      <Frame center>
         <View style={styles.center}>
-          <Txt variant="body" center color={colors.danger}>
-            {error}
-          </Txt>
+          <Txt style={styles.error}>{error}</Txt>
           <Txt
-            variant="label"
-            color={colors.primary}
+            style={styles.again}
+            accessibilityRole="button"
             onPress={() => navigation.popToTop()}
           >
             Start again
           </Txt>
         </View>
-      </Screen>
+      </Frame>
     );
   }
   if (!info) {
     return (
-      <Screen edges={['top', 'bottom']}>
-        <Header />
+      <Frame center>
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          <ActivityIndicator size="large" color={bloom.pink} />
         </View>
-      </Screen>
+      </Frame>
     );
   }
 
   const { rules } = info;
   const hostsClosed = !info.hostApplications;
   // With "Women only" switched back on, say so before she fills in five steps.
-  const hostSub = hostsClosed
-    ? 'Closed right now — join as a user for now'
+  const hostSubtitle = hostsClosed
+    ? 'Closed right now'
     : rules.womenOnly
-    ? 'Women only · reviewed by the REBU team'
-    : 'Any gender · reviewed by the REBU team';
+    ? 'Women only'
+    : 'Any gender';
 
   return (
-    <Screen scroll edges={['top', 'bottom']}>
-      <Header />
-      <View style={styles.body}>
-        <LinearGradient
-          colors={colors.gradient}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.badge}
-        >
-          <BadgeCheck size={30} color={colors.white} />
-        </LinearGradient>
-        <Txt variant="h1" center>
-          Number verified
-        </Txt>
-        <Txt variant="body" color={colors.textMuted} center style={styles.sub}>
-          +91 {phone || info.phone} is yours. How do you want to join REBU?
-        </Txt>
+    <Frame>
+      <View style={styles.hero}>
+        <VerificationBadge size={104} />
+        <Txt style={styles.heading}>Number verified</Txt>
+        <Txt style={styles.phone}>{maskPhone(phone || info.phone)}</Txt>
+      </View>
 
+      <Txt style={styles.section}>How do you want to join REBU?</Txt>
+
+      <View style={styles.cards}>
         {application?.status === 'rejected' ? (
-          <Card style={styles.rejected}>
-            <Txt variant="label">Your last host application wasn’t approved</Txt>
+          <View style={styles.rejected}>
+            <Txt style={styles.rejectedTitle}>
+              Your last host application wasn’t approved
+            </Txt>
             {(application.reasons || []).map(r => (
-              <Txt key={r} variant="small">
+              <Txt key={r} style={styles.rejectedLine}>
                 · {r}
               </Txt>
             ))}
-            <Txt variant="small">
+            <Txt style={styles.rejectedLine}>
               You can fix it and apply again, or join as a user.
             </Txt>
-          </Card>
+          </View>
         ) : null}
 
-        <Choice
-          icon={Heart}
-          tint={colors.primary}
+        <RoleSelectionCard
+          art={<GlossyHeart size={34} />}
+          artTint={bloom.userTint}
+          chevronTint={bloom.userTint}
+          chevronColor={bloom.pinkDeep}
           title="Join as a User"
-          sub="Call, chat and watch lives"
-          points={[
-            [Video, 'Video and voice calls with verified hosts'],
-            [ShieldCheck, 'Ready in a minute — just a name, age and photo'],
+          subtitle="Call, chat and watch live streams"
+          features={[
+            { icon: Video, text: 'Video and voice calls with verified hosts' },
+            { icon: ShieldCheck, text: 'Start with your name, age and photo' },
           ]}
           onPress={() => go('ProfileSetup')}
         />
-        <Choice
-          icon={IndianRupee}
-          tint={colors.secondary}
+        <View style={styles.gap} />
+        <RoleSelectionCard
+          art={<GlossyRupeeCoin size={34} />}
+          artTint={bloom.hostTint}
+          chevronTint={bloom.hostTint}
+          chevronColor={bloom.purple}
           title="Apply as a Host"
-          sub={hostSub}
-          disabled={hostsClosed}
-          points={[
-            [IndianRupee, 'Earn from calls, chats, gifts and lives'],
-            [
-              Clock3,
-              `Checked by our team first — usually under 24 hours. You can’t sign in until it’s approved.`,
-            ],
+          subtitle={hostSubtitle}
+          features={[
+            {
+              icon: IndianRupee,
+              text: 'Earn from calls, chats, gifts and live streams',
+            },
+            { icon: Clock3, text: 'Review usually takes under 24 hours' },
           ]}
+          disabled={hostsClosed}
+          delay={90}
           onPress={() => go('HostSignup')}
         />
-
-        <Txt variant="tiny" center style={styles.note}>
-          Hosts are verified with a selfie and a government ID. Your REBU account
-          is created only once the team approves your application.
-        </Txt>
       </View>
-    </Screen>
+
+      <VerificationInfoFooter style={styles.footer}>
+        Hosts need photos, an Aadhaar card and a PAN number. Your host
+        account is created after approval. You can sign in once approved.
+      </VerificationInfoFooter>
+    </Frame>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
+  root: { flex: 1, backgroundColor: bloom.bgTop },
+  back: { position: 'absolute', left: 0 },
+  // Clears the floating back button without pushing the badge down.
+  content: { paddingTop: space[12] + space[1], paddingBottom: space[8] },
+  fill: { flex: 1 },
   center: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 16,
-    paddingHorizontal: spacing.lg,
+    gap: space[4],
+    paddingHorizontal: space[5],
+    paddingBottom: space[12],
   },
-  body: { paddingHorizontal: spacing.md, paddingBottom: spacing.lg },
-  badge: {
-    alignSelf: 'center',
-    width: 62,
-    height: 62,
-    borderRadius: 31,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 14,
-    ...shadow.glow,
-  },
-  sub: { marginTop: 8, marginBottom: 22 },
-  rejected: { marginBottom: 14, gap: 4, backgroundColor: '#FFF1F1' },
-  choice: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.md,
-    marginBottom: 14,
-    ...shadow.soft,
-  },
-  disabled: { opacity: 0.5 },
-  choiceTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  choiceIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  points: { marginTop: 12, gap: 8 },
-  point: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  note: {
-    marginTop: 6,
-    paddingHorizontal: 10,
-    lineHeight: 17,
+  error: {
     fontFamily: fonts.medium,
+    fontSize: 15,
+    lineHeight: 22,
+    color: bloom.pinkDeep,
+    textAlign: 'center',
   },
+  again: {
+    fontFamily: fonts.bold,
+    fontSize: 15,
+    lineHeight: 22,
+    color: bloom.purple,
+  },
+
+  hero: { alignItems: 'center', paddingHorizontal: space[5] },
+  heading: {
+    marginTop: space[4],
+    fontFamily: fonts.extrabold,
+    fontSize: 36,
+    lineHeight: 44,
+    letterSpacing: -0.9,
+    color: bloom.text,
+    textAlign: 'center',
+  },
+  phone: {
+    marginTop: space[1] + 2,
+    fontFamily: fonts.medium,
+    fontSize: 19,
+    lineHeight: 26,
+    letterSpacing: 0.2,
+    color: bloom.phone,
+    textAlign: 'center',
+  },
+
+  section: {
+    marginTop: space[7],
+    marginBottom: space[4],
+    paddingHorizontal: space[5],
+    fontFamily: fonts.extrabold,
+    fontSize: 21,
+    lineHeight: 28,
+    letterSpacing: -0.3,
+    color: bloom.text,
+  },
+
+  cards: { paddingHorizontal: space[4] },
+  gap: { height: space[4] },
+
+  rejected: {
+    backgroundColor: 'rgba(255,255,255,0.7)',
+    borderRadius: space[4],
+    borderWidth: 1,
+    borderColor: bloom.border,
+    padding: space[4],
+    marginBottom: space[4],
+    gap: space[1],
+  },
+  rejectedTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 14,
+    lineHeight: 20,
+    color: bloom.pinkDeep,
+  },
+  rejectedLine: {
+    fontFamily: fonts.medium,
+    fontSize: 14,
+    lineHeight: 20,
+    color: bloom.textBody,
+  },
+
+  footer: { marginTop: space[6] },
 });

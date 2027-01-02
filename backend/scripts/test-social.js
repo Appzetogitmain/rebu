@@ -486,6 +486,39 @@ r = await adminApi('GET', `/targets/${tid}`)
 ok(r.hosts?.find(h => h.id === U.h2.id)?.claimed && r.target.claimedThisPeriod >= 1, 'admin sees who claimed', r.target)
 await adminApi('DELETE', `/targets/${tid}`)
 
+console.log('host user directory (codes, no names)')
+// A brand-new account, so "new" ordering has something unambiguous to put first.
+const fresh = await User.findOneAndUpdate(
+  { phone: '9111100003' },
+  { $setOnInsert: { phone: '9111100003', name: 'Ramesh', gender: 'Male', dob: new Date('1996-03-04'), city: 'Pune', profileDone: true } },
+  { upsert: true, returnDocument: 'after' },
+)
+await User.updateOne({ _id: fresh._id }, { $set: { createdAt: new Date() } }, { timestamps: false })
+const freshCode = `U${String(fresh._id).slice(-6).toUpperCase()}`
+
+r = await api('h1', 'GET', '/host/users')
+ok(r.status === 200 && r.items?.length > 0, 'host gets the user list', r.status)
+const row = r.items?.find(i => i.id === String(fresh._id))
+ok(row?.code === freshCode, 'every row carries the U###### code', row)
+ok(r.items?.every(i => !('name' in i) && !('bio' in i) && !('job' in i) && !('phone' in i)), 'no name, bio, job or phone is ever sent', r.items?.[0])
+ok(r.items?.[0]?.id === String(fresh._id), 'newest account is first', r.items?.[0])
+ok(!r.items?.some(i => i.id === U.h2.id), 'other hosts are not in the user list')
+ok(!r.items?.some(i => i.id === U.h1.id), 'the host is not in her own list')
+
+r = await api('h1', 'GET', `/host/users?q=${freshCode}`)
+ok(r.items?.length === 1 && r.items[0].id === String(fresh._id), 'searching the code finds that one user', r.items)
+r = await api('h1', 'GET', '/host/users?q=Ramesh')
+ok(r.items?.length === 0, 'searching a real name finds nobody', r.items)
+
+// Blocking the host takes the user out of her list.
+await User.updateOne({ _id: fresh._id }, { $addToSet: { blocked: U.h1.id } })
+r = await api('h1', 'GET', '/host/users')
+ok(!r.items?.some(i => i.id === String(fresh._id)), 'a user who blocked the host is hidden')
+await User.updateOne({ _id: fresh._id }, { $pull: { blocked: U.h1.id } })
+
+r = await api('demo', 'GET', '/host/users')
+ok(r.status === 403, 'a user who is not a host cannot open the list', r.status)
+
 for (const u of Object.values(U)) u.socket.close()
 await disconnectDb()
 console.log(`${pass} passed, ${fail} failed`)

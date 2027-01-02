@@ -318,6 +318,8 @@ function Review({ d, reload }) {
               <dd>
                 {app.idType} <span className="a-mono">••{app.idLast4}</span>
               </dd>
+              <dt>PAN</dt>
+              <dd>{app.pan ? <span className="a-mono">{app.pan}</span> : <span className="a-faint">Not given</span>}</dd>
               <dt>Agency code</dt>
               <dd>
                 {code ? (

@@ -55,6 +55,8 @@ export function initRealtime(httpServer, { onConnect, onDisconnect } = {}) {
 
 export const getIo = () => io
 export const isOnline = userId => online.has(String(userId))
+/** Every user with an app connected right now (ids as strings). */
+export const onlineIds = () => [...online.keys()]
 /** ms since the user's app was last connected (0 while connected; since server start if never seen). */
 export const awayMs = userId => (online.has(String(userId)) ? 0 : Date.now() - (gone.get(String(userId)) || bootedAt))
 

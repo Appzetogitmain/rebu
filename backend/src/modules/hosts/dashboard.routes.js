@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { toAdmins } from '../../core/realtime.js'
 import { ah, paged, paging, parse } from '../../core/http.js'
 import { badRequest } from '../../core/errors.js'
-import { User, hostCategoryOf } from '../users/user.model.js'
+import { User, hostCategoryOf, userCodeOf } from '../users/user.model.js'
 import { Call } from '../calls/call.model.js'
 import { Live } from '../lives/live.model.js'
 import { Agency, HostApplication } from './hosts.models.js'
@@ -415,8 +415,6 @@ dashRoutes.get(
 // ---- 7  Transactions (earnings + withdrawals in one list) ----------------------------
 const TX_TITLES = { video: 'Video call', voice: 'Audio call', chat: 'Message', gift: 'Gift received', ticket: 'Live entry', bonus: 'Bonus' }
 const txId = (prefix, id) => `${prefix}${String(id).slice(-8).toUpperCase()}`
-/** What the host sees instead of the paying user's name. */
-const userCodeOf = id => (id ? `U${String(id).slice(-6).toUpperCase()}` : '')
 
 // The six tabs the host sees → what they match in the Earning ledger.
 // Bonuses and admin adjustments are NOT here: they live on the Withdrawals screen.

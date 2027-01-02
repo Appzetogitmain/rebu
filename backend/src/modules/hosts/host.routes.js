@@ -8,6 +8,7 @@ import { toAdmins, toUser } from '../../core/realtime.js'
 import { User, hostCategoryOf } from '../users/user.model.js'
 import { hostTargetRoutes } from './targets.js'
 import { dashRoutes } from './dashboard.routes.js'
+import { hostUserRoutes } from './userDirectory.js'
 import { submitProfileEdit } from './profileEdits.js'
 import { Live } from '../lives/live.model.js'
 import { Agency, HostApplication, HostKyc, PayoutMethod } from './hosts.models.js'
@@ -86,6 +87,14 @@ export function applicationSchema() {
           photo: url,
         })
       : z.object({ type: z.enum(hostApply.idTypes), last4: z.string().trim().regex(/^[A-Za-z0-9]{4}$/), photo: url.optional() }).optional(),
+    // PAN: the app form collects it next to Aadhaar. Number only, no photo.
+    pan: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, 'PAN looks like ABCDE1234F')
+      .optional()
+      .nullable(),
     agencyCode: z.string().trim().toUpperCase().max(20).optional().nullable(),
     referralCode: z.string().trim().toUpperCase().max(20).optional().nullable(),
     rates: z.object({ video: z.number().int(), voice: z.number().int() }),
@@ -137,6 +146,7 @@ hostRoutes.get(
 // Everything below is the approved host's own center.
 hostRoutes.use(requireHost)
 hostRoutes.use(hostTargetRoutes) // /targets, /targets/:id/claim
+hostRoutes.use(hostUserRoutes) // /users — browse users by code (no names)
 hostRoutes.use('/dash', dashRoutes) // Host Dashboard sections
 
 // ---- Host center --------------------------------------------------------------

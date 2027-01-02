@@ -18,7 +18,6 @@ import {
   CallFab,
   HostCircles,
   LiveCard,
-  QuickActions,
   Section,
   TopBar,
 } from '../../components/Live';
@@ -43,6 +42,10 @@ const openHost = (navigation, h) => {
   }
   navigation.navigate(h.liveId ? 'LiveRoom' : 'HostProfile', { host: h });
 };
+
+// Hosts don't browse each other: for a signed-in host a host card is a status
+// card, so tapping it does nothing. Live rooms stay open to everyone.
+const canOpen = (h, isHost) => !isHost || !!h.liveId;
 
 const byOnline = list =>
   [...list].sort((a, b) => b.online - a.online || b.followers - a.followers);
@@ -69,6 +72,7 @@ export const LISTS = {
 };
 
 function Grid({ hosts, header, empty, navigation }) {
+  const { isHost } = useApp();
   return (
     <FlatList
       data={hosts}
@@ -83,7 +87,9 @@ function Grid({ hosts, header, empty, navigation }) {
         <LiveCard
           host={item}
           width={COL}
-          onPress={() => openHost(navigation, item)}
+          onPress={
+            canOpen(item, isHost) ? () => openHost(navigation, item) : null
+          }
         />
       )}
     />
@@ -95,7 +101,10 @@ export function ForYouScreen({ navigation }) {
   const hosts = useHosts();
   const { following, isHost } = useApp();
   const followed = byOnline(hosts.filter(h => following.includes(h.id)));
-  const open = h => openHost(navigation, h);
+  const open = h => {
+    if (!canOpen(h, isHost)) return;
+    openHost(navigation, h);
+  };
   return (
     <Screen>
       <TopBar />
@@ -104,7 +113,6 @@ export function ForYouScreen({ navigation }) {
         header={
           <>
             {isHost ? <CallAvailability style={styles.avail} /> : null}
-            <QuickActions />
             <HostCircles
               title="Live now"
               live
@@ -113,18 +121,6 @@ export function ForYouScreen({ navigation }) {
               onPress={open}
             />
             <HostCircles title="Following" hosts={followed} onPress={open} />
-            <HostCircles
-              title="Online"
-              online
-              hosts={hosts.filter(h => h.online)}
-              empty="No one is online right now."
-              onPress={open}
-            />
-            <HostCircles
-              title="Offline"
-              hosts={hosts.filter(h => !h.online)}
-              onPress={open}
-            />
           </>
         }
         navigation={navigation}

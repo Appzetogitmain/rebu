@@ -29,6 +29,18 @@ const FILTERS = ['All', 'Unread', 'Online', 'Favourites'];
 // Custom list a chat can be added to from the long-press menu.
 const REGULARS = 'Regulars';
 
+// Each filter chip carries its own colour so the row reads as a bright,
+// scannable palette instead of a line of grey pills. `soft` is the resting
+// background, `ink` the resting label, `on` the selected fill.
+const FILTER_TINT = {
+  All: { soft: '#FDE4EF', ink: '#B4004E', on: '#D81B60' },
+  Unread: { soft: '#EFE4FC', ink: '#6B21A8', on: '#873AC1' },
+  Online: { soft: '#DCF7E9', ink: '#0B7A4B', on: '#12B76A' },
+  Favourites: { soft: '#FFEFCE', ink: '#97620A', on: '#F5A524' },
+  [REGULARS]: { soft: '#E2ECFF', ink: '#1D4ED8', on: '#2F6BFF' },
+};
+const tintFor = f => FILTER_TINT[f] || FILTER_TINT.All;
+
 function Row({
   photo,
   logo,
@@ -124,7 +136,9 @@ export default function ChatListScreen({ navigation }) {
   const spotlight = online[0];
   const unreadCount = items.filter(c => c.unread).length;
   const term = q.trim().toLowerCase();
-  const filters = regulars.length ? [...FILTERS, REGULARS] : FILTERS;
+  // Hosts don't follow anyone, so the Favourites chip is hidden for them.
+  const base = isHost ? FILTERS.filter(f => f !== 'Favourites') : FILTERS;
+  const filters = regulars.length ? [...base, REGULARS] : base;
 
   let chats = items.filter(c => c.name.toLowerCase().includes(term));
   if (filter === 'Unread') chats = chats.filter(c => c.unread);
@@ -274,18 +288,43 @@ export default function ChatListScreen({ navigation }) {
             >
               {filters.map(f => {
                 const active = filter === f;
+                const tint = tintFor(f);
                 return (
                   <Pressable
                     key={f}
                     onPress={() => setFilter(f)}
-                    style={[styles.filter, active && styles.filterOn]}
+                    style={[
+                      styles.filter,
+                      {
+                        backgroundColor: active ? tint.on : tint.soft,
+                        borderColor: active ? tint.on : `${tint.on}26`,
+                      },
+                      active && styles.filterOn,
+                      active && { shadowColor: tint.on },
+                    ]}
                   >
                     <Txt
-                      style={[styles.filterText, active && styles.filterTextOn]}
+                      style={[
+                        styles.filterText,
+                        { color: active ? colors.white : tint.ink },
+                      ]}
                     >
                       {f}
-                      {f === 'Unread' && unreadCount ? ` ${unreadCount}` : ''}
                     </Txt>
+                    {f === 'Unread' && unreadCount ? (
+                      <View
+                        style={[
+                          styles.filterCount,
+                          {
+                            backgroundColor: active
+                              ? 'rgba(255,255,255,0.28)'
+                              : tint.on,
+                          },
+                        ]}
+                      >
+                        <Txt style={styles.filterCountText}>{unreadCount}</Txt>
+                      </View>
+                    ) : null}
                   </Pressable>
                 );
               })}
@@ -428,15 +467,38 @@ const styles = StyleSheet.create({
   },
   filters: { gap: 8, paddingHorizontal: spacing.md, paddingVertical: 14 },
   filter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
     paddingHorizontal: 18,
     height: 40,
     borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'transparent',
     backgroundColor: colors.surfaceMuted,
     justifyContent: 'center',
   },
-  filterOn: { backgroundColor: colors.ink },
+  // Selected chips lift off the row with a glow in their own colour.
+  filterOn: {
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.32,
+    shadowRadius: 10,
+    elevation: 4,
+  },
   filterText: { fontFamily: fonts.semibold, fontSize: 15, color: colors.ink },
-  filterTextOn: { color: colors.white },
+  filterCount: {
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterCountText: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+    color: colors.white,
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

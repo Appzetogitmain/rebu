@@ -36,18 +36,12 @@ import PhotoSourceSheet from '../../components/PhotoSourceSheet';
 import { createRoom } from '../../api/rooms';
 import { CoinIcon } from '../../components/CoinPill';
 
-const MODES = [
-  { key: 'premium', label: 'Premium', action: 'Go Premium', icon: Crown },
-  { key: 'live', label: 'Live', action: 'Go Live', icon: Video },
-  { key: 'party', label: 'Party', action: 'Start party', icon: UsersRound },
-  { key: 'audio', label: 'Audio', action: 'Start audio', icon: Mic },
-];
+// Going live is the only mode the studio offers: premium, party and audio
+// rooms were taken out of this screen.
+const MODES = [{ key: 'live', label: 'Live', action: 'Go Live', icon: Video }];
 const TICKETS = [50, 100, 200, 500];
 const HINTS = {
-  premium: 'Viewers pay a one-time ticket to watch.',
   live: 'Anyone can watch for free and send gifts.',
-  party: 'Video room — friends take seats on camera.',
-  audio: 'Voice-only room — your camera stays off.',
 };
 
 export default function GoLiveScreen({ navigation }) {

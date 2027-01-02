@@ -37,6 +37,69 @@ export const colors = {
   glassBorder: 'rgba(255,255,255,0.2)',
 };
 
+// Bloom palette — the soft pink/lavender scheme used by the signup screens
+// that should read as a premium, playful product. Kept apart from `colors` on
+// purpose: no other screen changes when these move.
+export const bloom = {
+  // Background wash, top to bottom, plus the glow behind the badge.
+  bgTop: '#FFF2FB',
+  bgBottom: '#F5ECFF',
+  glow: '#FFD8F3',
+
+  pink: '#E31362',
+  pinkDeep: '#BD0050',
+  purple: '#873AC1',
+  purpleDeep: '#692778',
+
+  text: '#15131E',
+  textSecondary: '#6D596F',
+  textBody: '#46364B',
+  phone: '#89355F',
+
+  card: '#FFFCFF',
+  cardPressed: '#FBF4FA',
+  border: '#E6D8EC',
+  divider: '#EADDEF',
+  userTint: '#FFDEF2',
+  hostTint: '#F0DDFF',
+
+  backButton: 'rgba(255,255,255,0.72)',
+  backButtonBorder: 'rgba(120,80,130,0.12)',
+};
+
+// Ambient pink-purple lift used by the floating cards.
+export const bloomShadow = {
+  card: {
+    shadowColor: '#6C287F',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.1,
+    shadowRadius: 16,
+    elevation: 5,
+  },
+  button: {
+    shadowColor: '#6C287F',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    elevation: 3,
+  },
+};
+
+// 4/8-point rhythm for the bloom screens.
+export const space = {
+  1: 4,
+  2: 8,
+  3: 12,
+  4: 16,
+  5: 20,
+  6: 24,
+  7: 28,
+  8: 32,
+  9: 36,
+  10: 40,
+  12: 48,
+};
+
 export const fonts = {
   regular: 'PlusJakartaSans-Regular',
   medium: 'PlusJakartaSans-Medium',
@@ -142,4 +205,14 @@ export const shadow = {
   glow: {},
 };
 
-export default { colors, fonts, spacing, radius, type, shadow };
+export default {
+  colors,
+  bloom,
+  bloomShadow,
+  fonts,
+  space,
+  spacing,
+  radius,
+  type,
+  shadow,
+};

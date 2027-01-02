@@ -15,10 +15,23 @@ import Segmented from '../../components/Segmented';
 import { HiButton, HostRow } from '../../components/Social';
 import { TopBar } from '../../components/Live';
 import { ExploreSections } from '../feed/FeedScreens';
+import UserSearchScreen from './UserSearchScreen';
+
+/* ---------- Search ---------- */
+// Users search for hosts; hosts search for users (by code, never by name), so
+// the tab forks on who is signed in.
+export function SearchScreen(props) {
+  const { isHost } = useApp();
+  return isHost ? (
+    <UserSearchScreen {...props} />
+  ) : (
+    <HostSearchScreen {...props} />
+  );
+}
 
 /* ---------- Search hosts ---------- */
 // `tab` = the Search bottom tab: no back header, and Explore sections until you type.
-export function SearchScreen({ navigation, tab }) {
+function HostSearchScreen({ navigation, tab }) {
   const { greeted } = useApp();
   const [q, setQ] = useState('');
   const [results, setResults] = useState([]);

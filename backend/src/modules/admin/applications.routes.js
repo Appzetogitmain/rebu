@@ -27,6 +27,7 @@ function appRow(a, u) {
     idType: a.id?.type,
     idLast4: a.id?.last4,
     idPhoto: a.id?.photo,
+    pan: a.pan || null,
     submittedAt: a.createdAt,
   }
 }

@@ -1,4 +1,4 @@
-// Host application: 5 short steps, then the application goes to admin review.
+// Host application: one scrolling form, then it goes to admin review.
 //
 // Two ways in, same form:
 //   'apply'  — a signed-in user applies from Become a host. POST /host/application.
@@ -17,7 +17,6 @@ import {
 } from 'react-native';
 import { post, signupApi, uploadImage } from '../../api/client';
 import {
-  BadgeCheck,
   Building2,
   UserPlus,
   Camera,
@@ -25,7 +24,6 @@ import {
   IdCard,
   Lock,
   Plus,
-  ScanFace,
   ShieldCheck,
   X,
 } from 'lucide-react-native';
@@ -43,7 +41,6 @@ import Chip from '../../components/Chip';
 import PhotoSourceSheet from '../../components/PhotoSourceSheet';
 import RateChips from '../../components/RateChips';
 
-const STEPS = ['About you', 'Photos', 'Face check', 'ID proof', 'Prices'];
 const LANGUAGES = [
   'Hindi',
   'English',
@@ -56,7 +53,19 @@ const LANGUAGES = [
   'Punjabi',
   'Gujarati',
 ];
-const ID_TYPES = ['Aadhaar', 'PAN', 'Passport', 'Driving licence'];
+// Aadhaar and PAN are both collected. Aadhaar carries a photo of the card;
+// PAN is the number only.
+const AADHAAR = {
+  clean: v => v.replace(/\D/g, '').slice(0, 12),
+  format: v => v.replace(/(\d{4})(?=\d)/g, '$1 '),
+  isValid: v => /^\d{12}$/.test(v),
+  error: 'Aadhaar is 12 digits',
+};
+const PAN = {
+  clean: v => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10),
+  isValid: v => /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(v),
+  error: 'PAN looks like ABCDE1234F',
+};
 const MAX_PHOTOS = 4;
 const PHOTO_GAP = 12;
 
@@ -127,7 +136,6 @@ export default function HostApplyScreen({ navigation, route }) {
   // In sign-up mode the cap comes from the server with the rest of the rules;
   // otherwise it is the level her account has reached.
   const maxRate = (signup && route.params?.maxRate) || hostMaxRate;
-  const [step, setStep] = useState(0);
   // Fixed pixel sizes: % widths + aspectRatio lay out unevenly in wrapped rows.
   const { width: screenW } = useWindowDimensions();
   const slotW = Math.floor((screenW - spacing.md * 2 - PHOTO_GAP) / 2);
@@ -148,12 +156,11 @@ export default function HostApplyScreen({ navigation, route }) {
   );
   const [picker, setPicker] = useState(false);
 
-  const [selfie, setSelfie] = useState(null);
-  const [faceState, setFaceState] = useState('none'); // none | checking | ok
-
-  const [idType, setIdType] = useState(prev.id?.type || 'Aadhaar');
-  const [idNumber, setIdNumber] = useState('');
-  const [idPhoto, setIdPhoto] = useState(null);
+  const [aadhaar, setAadhaar] = useState('');
+  const [aadhaarPhoto, setAadhaarPhoto] = useState(null);
+  const [pan, setPan] = useState('');
+  const aadhaarValid = AADHAAR.isValid(aadhaar);
+  const panValid = PAN.isValid(pan);
 
   const [rates, setRates] = useState(prev.rates || { video: 40, voice: 20 });
   const [agency, setAgency] = useState(prev.agency || '');
@@ -161,17 +168,17 @@ export default function HostApplyScreen({ navigation, route }) {
   const [agreed, setAgreed] = useState(false);
 
   const age = ageFrom(dob.d, dob.m, dob.y);
-  const valid = [
+  const valid =
+    photos.length >= 1 &&
     name.trim().length >= 2 &&
-      gender &&
-      age !== null &&
-      age >= 18 &&
-      languages.length > 0,
-    photos.length >= 1,
-    faceState === 'ok',
-    idNumber.trim().length >= 4 && !!idPhoto,
-    agreed,
-  ][step];
+    gender &&
+    age !== null &&
+    age >= 18 &&
+    languages.length > 0 &&
+    aadhaarValid &&
+    !!aadhaarPhoto &&
+    panValid &&
+    agreed;
 
   const dobError =
     dob.y.length === 4 && age === null
@@ -180,32 +187,18 @@ export default function HostApplyScreen({ navigation, route }) {
       ? 'You must be 18 or older to host'
       : null;
 
-  const takeSelfie = async () => {
-    const uri = await shoot(true);
-    if (!uri) return;
-    setSelfie(uri);
-    setFaceState('checking');
-    // Face match runs on the server; simulated here.
-    setTimeout(() => setFaceState('ok'), 1600);
-  };
-
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
 
-  const next = async () => {
-    if (step < STEPS.length - 1) {
-      setStep(step + 1);
-      return;
-    }
+  const submit = async () => {
     setSubmitting(true);
     setSubmitError('');
     try {
       // Images go to the server first so reviewers can see them.
       const put = signup ? api.upload : uploadImage;
-      const [photoUrls, selfieUrl, idUrl] = await Promise.all([
+      const [photoUrls, idUrl] = await Promise.all([
         Promise.all(photos.map(put)),
-        put(selfie),
-        put(idPhoto),
+        put(aadhaarPhoto),
       ]);
       const body = {
         name: name.trim(),
@@ -214,8 +207,8 @@ export default function HostApplyScreen({ navigation, route }) {
         languages,
         bio: bio.trim(),
         photos: photoUrls,
-        selfie: selfieUrl,
-        id: { type: idType, last4: idNumber.trim().slice(-4), photo: idUrl },
+        id: { type: 'Aadhaar', last4: aadhaar.slice(-4), photo: idUrl },
+        pan,
         agencyCode: agency.trim() || null,
         referralCode: referral.trim() || null,
         rates,
@@ -243,7 +236,7 @@ export default function HostApplyScreen({ navigation, route }) {
     }
   };
 
-  const back = () => (step ? setStep(step - 1) : navigation.goBack());
+  const back = () => navigation.goBack();
 
   return (
     <Screen
@@ -261,23 +254,12 @@ export default function HostApplyScreen({ navigation, route }) {
             </Txt>
           ) : null}
           <View style={styles.footer}>
-            {step ? (
-              <Button
-                title="Back"
-                variant="outline"
-                full={false}
-                style={styles.backBtn}
-                onPress={back}
-              />
-            ) : null}
             <Button
-              title={
-                step === STEPS.length - 1 ? 'Submit application' : 'Continue'
-              }
+              title="Submit application"
               disabled={!valid || submitting}
               loading={submitting}
               style={styles.flex}
-              onPress={next}
+              onPress={submit}
             />
           </View>
         </View>
@@ -285,318 +267,254 @@ export default function HostApplyScreen({ navigation, route }) {
     >
       <Header
         title="Host application"
-        subtitle={`Step ${step + 1} of ${STEPS.length} · ${STEPS[step]}`}
+        subtitle="Fill everything in, then send it for review."
         onBack={back}
       />
-      <View style={styles.progress}>
-        {STEPS.map((s, i) => (
-          <View
-            key={s}
-            style={[styles.progressBar, i <= step && styles.progressOn]}
-          />
-        ))}
-      </View>
 
       <View style={styles.body}>
-        {step === 0 ? (
-          <>
-            <Input
-              label="Display name"
-              value={name}
-              onChangeText={setName}
-              maxLength={24}
-            />
-            <Section title="Gender">
-              <View style={styles.chips}>
-                {genders.map(g => (
-                  <Chip
-                    key={g.value}
-                    label={g.label}
-                    small
-                    selected={gender === g.value}
-                    onPress={() => setGender(g.value)}
-                  />
-                ))}
-              </View>
-            </Section>
-            <Section title="Date of birth" sub="Hosts must be 18 or older.">
-              <View style={styles.dobRow}>
-                {[
-                  ['d', 'DD', 2],
-                  ['m', 'MM', 2],
-                  ['y', 'YYYY', 4],
-                ].map(([k, ph, len]) => (
-                  <TextInput
-                    key={k}
-                    value={dob[k]}
-                    onChangeText={v =>
-                      setDob(o => ({ ...o, [k]: v.replace(/\D/g, '') }))
-                    }
-                    placeholder={ph}
-                    placeholderTextColor={colors.textFaint}
-                    keyboardType="number-pad"
-                    maxLength={len}
-                    style={[styles.dob, k === 'y' && styles.dobYear]}
-                  />
-                ))}
-              </View>
-              {dobError ? (
-                <Txt variant="small" color={colors.danger} style={styles.err}>
-                  {dobError}
-                </Txt>
-              ) : null}
-            </Section>
-            <Section title="Languages you speak">
-              <View style={styles.chips}>
-                {LANGUAGES.map(l => (
-                  <Chip
-                    key={l}
-                    label={l}
-                    small
-                    selected={languages.includes(l)}
-                    onPress={() =>
-                      setLanguages(ls =>
-                        ls.includes(l) ? ls.filter(x => x !== l) : [...ls, l],
-                      )
-                    }
-                  />
-                ))}
-              </View>
-            </Section>
-            <Input
-              label="About you (optional)"
-              value={bio}
-              onChangeText={setBio}
-              multiline
-              maxLength={140}
-              placeholder="What do you like to talk about?"
-              style={styles.section}
-            />
-          </>
-        ) : null}
-
-        {step === 1 ? (
-          <Section
-            title="Profile photos"
-            sub="Clear photos of your face, no filters or group shots. The first one is your cover."
-          >
-            <View style={styles.photos}>
-              {Array.from({ length: MAX_PHOTOS }).map((_, i) =>
-                photos[i] ? (
-                  <View key={i} style={[styles.photo, slot]}>
-                    <Image
-                      source={{ uri: photos[i] }}
-                      style={StyleSheet.absoluteFill}
-                    />
-                    {i === 0 ? (
-                      <View style={styles.cover}>
-                        <Txt style={styles.coverText}>Cover</Txt>
-                      </View>
-                    ) : null}
-                    <Pressable
-                      style={styles.remove}
-                      hitSlop={6}
-                      onPress={() =>
-                        setPhotos(ps => ps.filter((__, j) => j !== i))
-                      }
-                    >
-                      <X size={14} color={colors.white} strokeWidth={3} />
-                    </Pressable>
-                  </View>
-                ) : (
-                  <Pressable
-                    key={i}
-                    style={[styles.photo, slot, styles.photoEmpty]}
-                    onPress={() => setPicker(true)}
-                  >
-                    <Plus size={26} color={colors.textMuted} />
-                  </Pressable>
-                ),
-              )}
-            </View>
-          </Section>
-        ) : null}
-
-        {step === 2 ? (
-          <Section
-            title="Quick face check"
-            sub="Take a selfie so we can confirm the photos are really you. It isn’t shown on your profile."
-          >
-            <View style={styles.faceBox}>
-              {selfie ? (
-                <Image source={{ uri: selfie }} style={styles.selfie} />
-              ) : (
-                <View style={[styles.selfie, styles.selfieEmpty]}>
-                  <ScanFace size={54} color={colors.textMuted} />
-                </View>
-              )}
-              {faceState === 'checking' ? (
-                <Txt variant="label" style={styles.faceNote}>
-                  Checking your selfie…
-                </Txt>
-              ) : faceState === 'ok' ? (
-                <View style={styles.faceOk}>
-                  <BadgeCheck size={18} color={colors.success} />
-                  <Txt variant="label" color={colors.success}>
-                    Face matched with your photos
-                  </Txt>
-                </View>
-              ) : (
-                <View style={styles.tips}>
-                  {[
-                    'Good light, face the camera',
-                    'No sunglasses, mask or filters',
-                    'Only you in the frame',
-                  ].map(t => (
-                    <View key={t} style={styles.tip}>
-                      <Check size={15} color={colors.success} />
-                      <Txt variant="small">{t}</Txt>
-                    </View>
-                  ))}
-                </View>
-              )}
-              <Button
-                title={selfie ? 'Retake selfie' : 'Take selfie'}
-                icon={Camera}
-                variant={selfie ? 'outline' : 'primary'}
-                size="md"
-                style={styles.faceBtn}
-                onPress={takeSelfie}
-              />
-            </View>
-          </Section>
-        ) : null}
-
-        {step === 3 ? (
-          <>
-            <Section
-              title="Government ID"
-              sub="Needed to confirm your age and to pay you. Only our verification team sees it."
-            >
-              <View style={styles.chips}>
-                {ID_TYPES.map(t => (
-                  <Chip
-                    key={t}
-                    label={t}
-                    small
-                    selected={idType === t}
-                    onPress={() => setIdType(t)}
-                  />
-                ))}
-              </View>
-            </Section>
-            <Input
-              label={`${idType} number`}
-              icon={IdCard}
-              value={idNumber}
-              onChangeText={v => setIdNumber(v.toUpperCase())}
-              autoCapitalize="characters"
-              maxLength={20}
-              style={styles.section}
-            />
-            <Section title="Photo of the front side">
-              <Pressable
-                style={styles.idPhoto}
-                onPress={async () => {
-                  const uri = await shoot(false);
-                  if (uri) setIdPhoto(uri);
-                }}
-              >
-                {idPhoto ? (
+        <Section
+          title="Profile photos"
+          sub="Clear photos of your face, no filters or group shots. The first one is your cover."
+        >
+          <View style={styles.photos}>
+            {Array.from({ length: MAX_PHOTOS }).map((_, i) =>
+              photos[i] ? (
+                <View key={i} style={[styles.photo, slot]}>
                   <Image
-                    source={{ uri: idPhoto }}
+                    source={{ uri: photos[i] }}
                     style={StyleSheet.absoluteFill}
                   />
-                ) : (
-                  <>
-                    <Camera size={26} color={colors.textMuted} />
-                    <Txt variant="small">Tap to photograph your ID</Txt>
-                  </>
-                )}
-              </Pressable>
-            </Section>
-            <View style={styles.secure}>
-              <ShieldCheck size={16} color={colors.success} />
-              <Txt variant="small" style={styles.flex}>
-                Encrypted and never shown to other users.
-              </Txt>
-            </View>
-          </>
-        ) : null}
-
-        {step === 4 ? (
-          <>
-            <Section
-              title="Video call price"
-              sub="Coins per minute users pay to video call you."
-            >
-              <RateChips
-                kind="video"
-                value={rates.video}
-                maxRate={maxRate}
-                onChange={v => setRates(r => ({ ...r, video: v }))}
-              />
-            </Section>
-            <Section
-              title="Voice call price"
-              sub="Coins per minute for voice calls."
-            >
-              <RateChips
-                kind="voice"
-                value={rates.voice}
-                maxRate={maxRate}
-                onChange={v => setRates(r => ({ ...r, voice: v }))}
-              />
-              <View style={styles.lockNote}>
-                <Lock size={13} color={colors.textMuted} />
-                <Txt variant="tiny">
-                  Higher prices unlock as your host level grows. You can change
-                  prices anytime in Host Center.
-                </Txt>
-              </View>
-            </Section>
-            {featureOn(config, 'agencies') ? (
-              <Input
-                label="Agency code (optional)"
-                icon={Building2}
-                placeholder="e.g. STAR1048"
-                autoCapitalize="characters"
-                value={agency}
-                onChangeText={v => setAgency(v.toUpperCase())}
-                style={styles.section}
-              />
-            ) : null}
-            <Input
-              label="Referral code (optional)"
-              icon={UserPlus}
-              placeholder="The code of whoever invited you"
-              autoCapitalize="characters"
-              value={referral}
-              onChangeText={v => setReferral(v.toUpperCase())}
-              style={styles.section}
-            />
-            <Pressable style={styles.agree} onPress={() => setAgreed(a => !a)}>
-              <View style={[styles.box, agreed && styles.boxOn]}>
-                {agreed ? (
-                  <Check size={15} color={colors.white} strokeWidth={3} />
-                ) : null}
-              </View>
-              <Txt variant="small" style={styles.flex}>
-                I’m 18+, the photos and ID are mine, and I agree to the{' '}
-                <Txt
-                  variant="small"
-                  color={colors.primary}
-                  onPress={() =>
-                    navigation.navigate('Content', { page: 'terms' })
-                  }
+                  {i === 0 ? (
+                    <View style={styles.cover}>
+                      <Txt style={styles.coverText}>Cover</Txt>
+                    </View>
+                  ) : null}
+                  <Pressable
+                    style={styles.remove}
+                    hitSlop={6}
+                    onPress={() =>
+                      setPhotos(ps => ps.filter((__, j) => j !== i))
+                    }
+                  >
+                    <X size={14} color={colors.white} strokeWidth={3} />
+                  </Pressable>
+                </View>
+              ) : (
+                <Pressable
+                  key={i}
+                  style={[styles.photo, slot, styles.photoEmpty]}
+                  onPress={() => setPicker(true)}
                 >
-                  host rules
-                </Txt>{' '}
-                (no nudity, no sharing contact details, be respectful).
-              </Txt>
-            </Pressable>
-          </>
+                  <Plus size={26} color={colors.textMuted} />
+                </Pressable>
+              ),
+            )}
+          </View>
+        </Section>
+
+        <Input
+          label="Display name"
+          value={name}
+          onChangeText={setName}
+          maxLength={24}
+        />
+
+        <Section title="Gender">
+          <View style={styles.chips}>
+            {genders.map(g => (
+              <Chip
+                key={g.value}
+                label={g.label}
+                small
+                selected={gender === g.value}
+                onPress={() => setGender(g.value)}
+              />
+            ))}
+          </View>
+        </Section>
+
+        <Section title="Date of birth" sub="Hosts must be 18 or older.">
+          <View style={styles.dobRow}>
+            {[
+              ['d', 'DD', 2],
+              ['m', 'MM', 2],
+              ['y', 'YYYY', 4],
+            ].map(([k, ph, len]) => (
+              <TextInput
+                key={k}
+                value={dob[k]}
+                onChangeText={v =>
+                  setDob(o => ({ ...o, [k]: v.replace(/\D/g, '') }))
+                }
+                placeholder={ph}
+                placeholderTextColor={colors.textFaint}
+                keyboardType="number-pad"
+                maxLength={len}
+                style={[styles.dob, k === 'y' && styles.dobYear]}
+              />
+            ))}
+          </View>
+          {dobError ? (
+            <Txt variant="small" color={colors.danger} style={styles.err}>
+              {dobError}
+            </Txt>
+          ) : null}
+        </Section>
+
+        <Section title="Languages you speak">
+          <View style={styles.chips}>
+            {LANGUAGES.map(l => (
+              <Chip
+                key={l}
+                label={l}
+                small
+                selected={languages.includes(l)}
+                onPress={() =>
+                  setLanguages(ls =>
+                    ls.includes(l) ? ls.filter(x => x !== l) : [...ls, l],
+                  )
+                }
+              />
+            ))}
+          </View>
+        </Section>
+
+        <Input
+          label="About you (optional)"
+          value={bio}
+          onChangeText={setBio}
+          multiline
+          maxLength={140}
+          placeholder="What do you like to talk about?"
+          style={styles.section}
+        />
+
+        <Section
+          title="Aadhaar card"
+          sub="Needed to confirm your age and to pay you. Only our verification team sees it."
+        >
+          <Input
+            label="Aadhaar number"
+            icon={IdCard}
+            value={AADHAAR.format(aadhaar)}
+            onChangeText={v => setAadhaar(AADHAAR.clean(v))}
+            placeholder="1234 5678 9012"
+            keyboardType="number-pad"
+            maxLength={14}
+            error={aadhaar && !aadhaarValid ? AADHAAR.error : null}
+          />
+          <Txt variant="label" style={styles.idPhotoLabel}>
+            Photo of the front side
+          </Txt>
+          <Pressable
+            style={styles.idPhoto}
+            onPress={async () => {
+              const uri = await shoot(false);
+              if (uri) setAadhaarPhoto(uri);
+            }}
+          >
+            {aadhaarPhoto ? (
+              <Image
+                source={{ uri: aadhaarPhoto }}
+                style={StyleSheet.absoluteFill}
+              />
+            ) : (
+              <>
+                <Camera size={26} color={colors.textMuted} />
+                <Txt variant="small">Tap to photograph your Aadhaar</Txt>
+              </>
+            )}
+          </Pressable>
+        </Section>
+        <Section title="PAN card">
+          <Input
+            label="PAN number"
+            icon={IdCard}
+            value={pan}
+            onChangeText={v => setPan(PAN.clean(v))}
+            placeholder="ABCDE1234F"
+            autoCapitalize="characters"
+            autoCorrect={false}
+            maxLength={10}
+            error={pan && !panValid ? PAN.error : null}
+          />
+        </Section>
+        <View style={styles.secure}>
+          <ShieldCheck size={16} color={colors.success} />
+          <Txt variant="small" style={styles.flex}>
+            Encrypted and never shown to other users.
+          </Txt>
+        </View>
+
+        <Section
+          title="Video call price"
+          sub="Coins per minute users pay to video call you."
+        >
+          <RateChips
+            kind="video"
+            value={rates.video}
+            maxRate={maxRate}
+            onChange={v => setRates(r => ({ ...r, video: v }))}
+          />
+        </Section>
+        <Section
+          title="Voice call price"
+          sub="Coins per minute for voice calls."
+        >
+          <RateChips
+            kind="voice"
+            value={rates.voice}
+            maxRate={maxRate}
+            onChange={v => setRates(r => ({ ...r, voice: v }))}
+          />
+          <View style={styles.lockNote}>
+            <Lock size={13} color={colors.textMuted} />
+            <Txt variant="tiny">
+              Higher prices unlock as your host level grows. You can change
+              prices anytime in Host Center.
+            </Txt>
+          </View>
+        </Section>
+        {featureOn(config, 'agencies') ? (
+          <Input
+            label="Agency code (optional)"
+            icon={Building2}
+            placeholder="e.g. STAR1048"
+            autoCapitalize="characters"
+            value={agency}
+            onChangeText={v => setAgency(v.toUpperCase())}
+            style={styles.section}
+          />
         ) : null}
+        <Input
+          label="Referral code (optional)"
+          icon={UserPlus}
+          placeholder="The code of whoever invited you"
+          autoCapitalize="characters"
+          value={referral}
+          onChangeText={v => setReferral(v.toUpperCase())}
+          style={styles.section}
+        />
+        <Pressable style={styles.agree} onPress={() => setAgreed(a => !a)}>
+          <View style={[styles.box, agreed && styles.boxOn]}>
+            {agreed ? (
+              <Check size={15} color={colors.white} strokeWidth={3} />
+            ) : null}
+          </View>
+          <Txt variant="small" style={styles.flex}>
+            I’m 18+, the photos and ID are mine, and I agree to the{' '}
+            <Txt
+              variant="small"
+              color={colors.primary}
+              onPress={() =>
+                navigation.navigate('Content', { page: 'terms' })
+              }
+            >
+              host rules
+            </Txt>{' '}
+            (no nudity, no sharing contact details, be respectful).
+          </Txt>
+        </Pressable>
       </View>
 
       <PhotoSourceSheet
@@ -618,20 +536,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: 10,
   },
-  backBtn: { width: 110 },
-  progress: {
-    flexDirection: 'row',
-    gap: 6,
-    paddingHorizontal: spacing.md,
-    marginBottom: 18,
-  },
-  progressBar: {
-    flex: 1,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: colors.surfaceMuted,
-  },
-  progressOn: { backgroundColor: colors.primary },
   section: { marginTop: 20 },
   sectionSub: { marginTop: 2 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
@@ -688,18 +592,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  faceBox: { alignItems: 'center', marginTop: 18 },
-  selfie: { width: 180, height: 180, borderRadius: 90 },
-  selfieEmpty: {
-    backgroundColor: colors.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  faceNote: { marginTop: 16 },
-  faceOk: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 16 },
-  tips: { gap: 8, marginTop: 18, alignSelf: 'stretch' },
-  tip: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  faceBtn: { marginTop: 20, alignSelf: 'stretch' },
+  idPhotoLabel: { marginTop: 18 },
   idPhoto: {
     height: 180,
     marginTop: 10,

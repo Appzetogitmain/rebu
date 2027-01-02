@@ -39,33 +39,119 @@ import Header from '../../components/Header';
 import { hapticLight } from '../../utils/haptics';
 import { count, rupees, useDash } from './kit';
 
-// The client's 20 sections, in their order.
+// The client's 20 sections, in their order. Each carries its own accent so the
+// grid reads as a colourful menu instead of a wall of pink.
 export const SECTIONS = [
-  { n: 1, key: 'DashProfile', title: 'My Profile', icon: UserRound },
-  { n: 2, key: 'DashAudio', title: 'Audio Calls', icon: Phone },
-  { n: 3, key: 'DashVideo', title: 'Video Calls', icon: Video },
-  { n: 4, key: 'DashLive', title: 'Live Streaming', icon: Radio },
-  { n: 7, key: 'DashTransactions', title: 'Transactions', icon: ReceiptText },
-  { n: 8, key: 'DashWithdrawals', title: 'Withdrawals', icon: HandCoins },
-  { n: 9, key: 'DashAgency', title: 'Agency', icon: Building2 },
-  { n: 12, key: 'DashHelp', title: 'Help & Support', icon: Headphones },
-  { n: 14, key: 'DashStatus', title: 'Account Status', icon: ShieldCheck },
+  {
+    n: 1,
+    key: 'DashProfile',
+    title: 'My Profile',
+    icon: UserRound,
+    tint: '#D81B60',
+  },
+  {
+    n: 2,
+    key: 'DashAudio',
+    title: 'Audio Calls',
+    icon: Phone,
+    tint: '#2E8BF0',
+  },
+  {
+    n: 3,
+    key: 'DashVideo',
+    title: 'Video Calls',
+    icon: Video,
+    tint: '#7C3AED',
+  },
+  {
+    n: 4,
+    key: 'DashLive',
+    title: 'Live Streaming',
+    icon: Radio,
+    tint: '#FF3B5C',
+  },
+  {
+    n: 7,
+    key: 'DashTransactions',
+    title: 'Transactions',
+    icon: ReceiptText,
+    tint: '#0E9F6E',
+  },
+  {
+    n: 8,
+    key: 'DashWithdrawals',
+    title: 'Withdrawals',
+    icon: HandCoins,
+    tint: '#F5A300',
+  },
+  {
+    n: 9,
+    key: 'DashAgency',
+    title: 'Agency',
+    icon: Building2,
+    tint: '#5B2A86',
+  },
+  {
+    n: 12,
+    key: 'DashHelp',
+    title: 'Help & Support',
+    icon: Headphones,
+    tint: '#00A6C0',
+  },
+  {
+    n: 14,
+    key: 'DashStatus',
+    title: 'Account Status',
+    icon: ShieldCheck,
+    tint: '#1E9E5A',
+  },
   {
     n: 15,
     key: 'DashPerformance',
     title: 'Performance Report',
     icon: BarChart3,
+    tint: '#F2663C',
   },
-  { n: 16, key: 'DashChat', title: 'Chat & Messages', icon: MessageCircle },
+  {
+    n: 16,
+    key: 'DashChat',
+    title: 'Chat & Messages',
+    icon: MessageCircle,
+    tint: '#14B8A6',
+  },
   {
     n: 17,
     key: 'DashAvailability',
     title: 'Availability & Schedule',
     icon: CalendarClock,
+    tint: '#6366F1',
   },
-  { n: 18, key: 'DashReferral', title: 'Invite & Refer', icon: UserPlus },
-  { n: 19, key: 'DashRules', title: 'Rules & Guidelines', icon: BookOpen },
+  {
+    n: 18,
+    key: 'DashReferral',
+    title: 'Invite & Refer',
+    icon: UserPlus,
+    tint: '#EC4899',
+  },
+  {
+    n: 19,
+    key: 'DashRules',
+    title: 'Rules & Guidelines',
+    icon: BookOpen,
+    tint: '#8B5CF6',
+  },
 ];
+
+// A tile's accent, at three strengths: icon chip, card wash, hairline border.
+const CHIP = '1F';
+const WASH = '0A';
+const EDGE = '33';
+// The last row can be short; invisible fillers keep the tiles left-aligned
+// instead of letting space-between tear a hole in the middle.
+const FILLERS = Array.from(
+  { length: (3 - (SECTIONS.length % 3)) % 3 },
+  (_, i) => `filler-${i}`,
+);
 
 export default function HostDashboardScreen({ inTab }) {
   const navigation = useNavigation();
@@ -135,8 +221,8 @@ export default function HostDashboardScreen({ inTab }) {
                       ? hostAvail.video && hostAvail.voice
                         ? 'Online · audio & video'
                         : hostAvail.video
-                        ? 'Online · video'
-                        : 'Online · audio'
+                          ? 'Online · video'
+                          : 'Online · audio'
                       : 'Offline'}
                   </Txt>
                 </View>
@@ -189,15 +275,27 @@ export default function HostDashboardScreen({ inTab }) {
             <Pressable
               key={s.key}
               onPress={() => go(s.key)}
-              style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.tile,
+                {
+                  backgroundColor: s.tint + WASH,
+                  borderColor: s.tint + EDGE,
+                },
+                pressed && styles.pressed,
+              ]}
             >
-              <View style={styles.tileIcon}>
-                <s.icon size={21} color={colors.primary} />
+              <View
+                style={[styles.tileIcon, { backgroundColor: s.tint + CHIP }]}
+              >
+                <s.icon size={21} color={s.tint} />
               </View>
               <Txt style={styles.tileTitle} numberOfLines={2}>
                 {s.title}
               </Txt>
             </Pressable>
+          ))}
+          {FILLERS.map(k => (
+            <View key={k} style={styles.filler} pointerEvents="none" />
           ))}
         </View>
 
@@ -343,17 +441,20 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
+    overflow: 'hidden',
     paddingVertical: 14,
     paddingHorizontal: 8,
     alignItems: 'center',
     gap: 8,
     minHeight: 96,
   },
+  // Keeps the short last row left-aligned; draws nothing.
+  filler: { width: '31.5%' },
   pressed: { opacity: 0.6 },
   tileIcon: {
     width: 40,
     height: 40,
-    borderRadius: 12,
+    borderRadius: 13,
     backgroundColor: '#FCE8EF',
     alignItems: 'center',
     justifyContent: 'center',

@@ -43,7 +43,7 @@ const BENEFITS = [
 const HOW = [
   {
     title: 'Apply in 5 minutes',
-    body: 'Your details, photos, a quick selfie check and ID.',
+    body: 'Your details, photos, your Aadhaar card and PAN number.',
   },
   {
     title: 'We review it',

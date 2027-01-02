@@ -12,7 +12,7 @@ import {
 import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs';
-import { colors } from '../theme';
+import { bloom, colors } from '../theme';
 import { useApp } from '../context/AppContext';
 import { onCallAlert, takeOpenedLink } from '../utils/callAlerts';
 import { linkTarget } from './links';
@@ -134,10 +134,9 @@ const theme = {
   },
 };
 
-// Bottom tabs: For You · Video · Search · Audio · Chat. Coins live on the balance
-// pill in the top bar. A 6th tab: Menu (Host Dashboard) for hosts, Me for users.
-const VideoRoomsTab = props => <RoomsScreen {...props} kind="video" />;
-const AudioRoomsTab = props => <RoomsScreen {...props} kind="voice" />;
+// Bottom tabs: For You · Search · Chat. Coins live on the balance pill in the
+// top bar. A 4th tab: Menu (Host Dashboard) for hosts, Me for users. Rooms open
+// from the Rooms page in the stack, not from a tab.
 const SearchTab = props => <SearchScreen {...props} tab />;
 // Recharge opened from anywhere (low balance, gifts…): the Coins page with a back button.
 const WalletScreen = props => <CoinsScreen {...props} stack />;
@@ -185,9 +184,7 @@ function MainPager({ onFocus }) {
       }}
     >
       <Tab.Screen name="ForYou" component={ForYouScreen} />
-      <Tab.Screen name="VideoRooms" component={VideoRoomsTab} />
       <Tab.Screen name="SearchTab" component={SearchTab} />
-      <Tab.Screen name="AudioRooms" component={AudioRoomsTab} />
       <Tab.Screen name="Chats" component={ChatListScreen} />
       {isHost ? (
         <Tab.Screen name="HostMenu" component={HostMenuTab} />
@@ -255,8 +252,7 @@ export default function RootNavigator() {
       const [name, params] = linkTarget(link, isHost) || ['Notifications'];
       const now = navigationRef.getCurrentRoute();
       const same =
-        now?.name === name &&
-        now.params?.chat?.userId === params?.chat?.userId;
+        now?.name === name && now.params?.chat?.userId === params?.chat?.userId;
       if (!same) navigationRef.dispatch(StackActions.push(name, params));
     };
     openTapped();
@@ -312,7 +308,12 @@ export default function RootNavigator() {
             <Stack.Screen
               name="RoleChoice"
               component={RoleChoiceScreen}
-              options={withHeader}
+              // Draws its own floating back button over a pastel gradient,
+              // so the shared header stays out of the way.
+              options={{
+                headerShown: false,
+                cardStyle: { backgroundColor: bloom.bgTop },
+              }}
             />
             <Stack.Screen
               name="ProfileSetup"
@@ -543,28 +544,116 @@ export default function RootNavigator() {
                 role mid-session is dropped back to the tabs as they unmount. */}
             {!isHost ? null : (
               <>
-            <Stack.Screen name="HostDash" component={HostHubScreen} options={withHeader} />
-            <Stack.Screen name="DashProfile" component={DashProfileScreen} options={withHeader} />
-            <Stack.Screen name="DashAudio" component={DashAudioScreen} options={withHeader} />
-            <Stack.Screen name="DashVideo" component={DashVideoScreen} options={withHeader} />
-            <Stack.Screen name="DashLive" component={DashLiveScreen} options={withHeader} />
-            <Stack.Screen name="DashGifts" component={DashGiftsScreen} options={withHeader} />
-            <Stack.Screen name="DashWallet" component={DashWalletScreen} options={withHeader} />
-            <Stack.Screen name="DashTransactions" component={DashTransactionsScreen} options={withHeader} />
-            <Stack.Screen name="DashWithdrawals" component={DashWithdrawalsScreen} options={withHeader} />
-            <Stack.Screen name="HostKyc" component={KycScreen} options={withHeader} />
-            <Stack.Screen name="DashAgency" component={DashAgencyScreen} options={withHeader} />
-            <Stack.Screen name="DashRanking" component={DashRankingScreen} options={withHeader} />
-            <Stack.Screen name="DashNotifications" component={DashNotificationsScreen} options={withHeader} />
-            <Stack.Screen name="DashHelp" component={DashHelpScreen} options={withHeader} />
-            <Stack.Screen name="DashSettings" component={DashSettingsScreen} options={withHeader} />
-            <Stack.Screen name="DashStatus" component={DashStatusScreen} options={withHeader} />
-            <Stack.Screen name="DashPerformance" component={DashPerformanceScreen} options={withHeader} />
-            <Stack.Screen name="DashChat" component={DashChatScreen} options={withHeader} />
-            <Stack.Screen name="DashAvailability" component={DashAvailabilityScreen} options={withHeader} />
-            <Stack.Screen name="DashReferral" component={DashReferralScreen} options={withHeader} />
-            <Stack.Screen name="DashRules" component={DashRulesScreen} options={withHeader} />
-            <Stack.Screen name="DashHostId" component={DashHostIdScreen} options={withHeader} />
+                <Stack.Screen
+                  name="HostDash"
+                  component={HostHubScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashProfile"
+                  component={DashProfileScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashAudio"
+                  component={DashAudioScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashVideo"
+                  component={DashVideoScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashLive"
+                  component={DashLiveScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashGifts"
+                  component={DashGiftsScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashWallet"
+                  component={DashWalletScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashTransactions"
+                  component={DashTransactionsScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashWithdrawals"
+                  component={DashWithdrawalsScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="HostKyc"
+                  component={KycScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashAgency"
+                  component={DashAgencyScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashRanking"
+                  component={DashRankingScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashNotifications"
+                  component={DashNotificationsScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashHelp"
+                  component={DashHelpScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashSettings"
+                  component={DashSettingsScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashStatus"
+                  component={DashStatusScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashPerformance"
+                  component={DashPerformanceScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashChat"
+                  component={DashChatScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashAvailability"
+                  component={DashAvailabilityScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashReferral"
+                  component={DashReferralScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashRules"
+                  component={DashRulesScreen}
+                  options={withHeader}
+                />
+                <Stack.Screen
+                  name="DashHostId"
+                  component={DashHostIdScreen}
+                  options={withHeader}
+                />
               </>
             )}
             <Stack.Screen

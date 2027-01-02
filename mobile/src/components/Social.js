@@ -158,6 +158,42 @@ export function HostRow({ host, subtitle, right, onPress }) {
   );
 }
 
+/**
+ * One user in a host's list. The code stands in for the name everywhere: this
+ * row has no way to show a name, because the object it is given has none.
+ */
+export function UserRow({ user, subtitle, right, onPress }) {
+  return (
+    <Pressable onPress={onPress} style={styles.row}>
+      <View>
+        {user.photo ? (
+          <Image source={{ uri: user.photo }} style={styles.rowAvatar} />
+        ) : (
+          <View style={[styles.rowAvatar, styles.rowAvatarEmpty]}>
+            <User size={28} color={colors.textFaint} />
+          </View>
+        )}
+        {user.online ? <View style={styles.rowOnline} /> : null}
+      </View>
+      <View style={styles.rowText}>
+        <Txt style={styles.userCode} numberOfLines={1}>
+          {user.code}
+        </Txt>
+        <View style={styles.badges}>
+          <AgeBadge age={user.age} gender={user.gender} />
+          <VipBadge level={user.vip} />
+        </View>
+        {subtitle ? (
+          <Txt variant="small" numberOfLines={1}>
+            {subtitle}
+          </Txt>
+        ) : null}
+      </View>
+      {right}
+    </Pressable>
+  );
+}
+
 /** Rounded gradient tile used for feature shortcuts (Spark, Live Lounge…). */
 export function FeatureTile({
   title,
@@ -281,6 +317,13 @@ const styles = StyleSheet.create({
     borderColor: colors.white,
   },
   rowText: { flex: 1 },
+  // The code is an identifier, so it is spaced like one.
+  userCode: {
+    fontFamily: fonts.extrabold,
+    fontSize: 17,
+    color: colors.ink,
+    letterSpacing: 0.8,
+  },
   tile: {
     flexDirection: 'row',
     alignItems: 'center',

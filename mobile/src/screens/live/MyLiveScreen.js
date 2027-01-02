@@ -22,7 +22,6 @@ import {
   Ellipsis,
   Eye,
   Gem,
-  Hand,
   MessageCircleMore,
   Mic,
   MicOff,
@@ -31,7 +30,6 @@ import {
   Sparkles,
   SwitchCamera,
   Trash2,
-  UserPlus,
   X,
 } from 'lucide-react-native';
 import { colors, fonts } from '../../theme';
@@ -429,23 +427,6 @@ export default function MyLiveScreen({ navigation, route }) {
               ]}
             >
               {[
-                {
-                  key: 'invite',
-                  label: 'Invite',
-                  icon: UserPlus,
-                  onPress: () =>
-                    Share.share({
-                      message: `Join my live on REBU: “${title}”`,
-                    }),
-                },
-                {
-                  key: 'requests',
-                  label: 'Requests',
-                  icon: Hand,
-                  badge: requests.length,
-                  onPress: () => setSheet('requests'),
-                  disabled: !allowGuests,
-                },
                 {
                   key: 'effects',
                   label: 'Effects',

@@ -1,5 +1,13 @@
 import mongoose from 'mongoose'
 import { getConfig } from '../config/config.service.js'
+import { isOnline } from '../../core/realtime.js'
+
+/**
+ * What a host sees instead of a user's name: `U` + the last 6 of the account
+ * id. Hosts browse and talk to users by this code only, so it has to be the
+ * same string everywhere it appears (her transaction history, the user list).
+ */
+export const userCodeOf = id => (id ? `U${String(id).slice(-6).toUpperCase()}` : '')
 
 /** Category of a host level, e.g. { key: 'iron', name: 'Iron', color }. */
 export function hostCategoryOf(level) {
@@ -196,6 +204,31 @@ userSchema.methods.toPublic = function () {
           languages: h.languages,
         }
       : null,
+  }
+}
+
+/**
+ * What a host may see about a user: a code, never a name. Built field by field
+ * on purpose — a deny-list over `toPublic()` would leak any field added later.
+ * Free text the user wrote (bio, job, interests) is left out: a name in a bio
+ * would undo the whole thing.
+ */
+userSchema.methods.toMasked = function () {
+  return {
+    id: String(this._id),
+    code: userCodeOf(this._id),
+    photo: this.photos?.[0] || null,
+    gender: this.gender,
+    age: this.dob ? Math.floor((Date.now() - this.dob.getTime()) / (365.25 * 864e5)) : null,
+    city: this.city || null,
+    verified: this.verified,
+    vip: this.vip?.until > new Date() ? this.vip.level || 0 : 0,
+    royal: this.royal?.until > new Date() ? this.royal.key : null,
+    frame: this.equipped?.frame || null,
+    senderTier: senderTierOf(this.coinsBought),
+    online: isOnline(this._id),
+    joinedAt: this.createdAt,
+    lastActive: this.lastActive || null,
   }
 }
 

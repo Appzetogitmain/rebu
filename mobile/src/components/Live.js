@@ -13,7 +13,6 @@ import {
 import { colors, fonts, spacing } from '../theme';
 import { useApp } from '../context/AppContext';
 import { canGoLive } from '../utils/hosting';
-import { featureOn } from '../utils/appSettings';
 import { num } from '../utils/format';
 import Txt from './Txt';
 import { CoinIcon } from './CoinPill';
@@ -87,32 +86,6 @@ export function TopBarView({ right }) {
   );
 }
 
-/** The two big grey shortcuts under the top bar. */
-export function QuickActions() {
-  const navigation = useNavigation();
-  const { config } = useApp();
-  return (
-    <View style={styles.actions}>
-      <Pressable
-        style={styles.action}
-        onPress={() => navigation.navigate('AudioRooms')}
-      >
-        <Txt style={styles.actionEmoji}>🎙️</Txt>
-        <Txt style={styles.actionText}>Audio rooms</Txt>
-      </Pressable>
-      {featureOn(config, 'randomCall') ? (
-        <Pressable
-          style={styles.action}
-          onPress={() => navigation.navigate('Spark')}
-        >
-          <Txt style={styles.actionEmoji}>⚡</Txt>
-          <Txt style={styles.actionText}>Random call</Txt>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
-
 /** Tall photo card: real live/online status, avatar, name and followers. */
 export function LiveCard({ host, width, height = 266, onPress }) {
   const status = host.liveId
@@ -120,10 +93,14 @@ export function LiveCard({ host, width, height = 266, onPress }) {
       ? 'IN A ROOM'
       : 'LIVE'
     : host.online
-    ? 'Online'
-    : 'Offline';
+      ? 'Online'
+      : 'Offline';
   return (
-    <Pressable onPress={onPress} style={[styles.card, { width, height }]}>
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      style={[styles.card, { width, height }]}
+    >
       <Image
         source={{ uri: host.photos?.[1] || host.photo }}
         style={StyleSheet.absoluteFill}
@@ -368,24 +345,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  actions: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingHorizontal: 8,
-    paddingBottom: 8,
-  },
-  action: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    height: 52,
-    borderRadius: 14,
-    backgroundColor: colors.surfaceMuted,
-  },
-  actionEmoji: { fontSize: 22, lineHeight: 28 },
-  actionText: { fontFamily: fonts.semibold, fontSize: 16, color: colors.ink },
   card: {
     borderRadius: 4,
     overflow: 'hidden',
